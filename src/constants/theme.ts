@@ -1,0 +1,38 @@
+import {
+  PRIMARY_ORANGE,
+  DARK_GRAY,
+  MEDIUM_GRAY,
+  LIGHT_GRAY,
+  WHITE,
+} from "./colors";
+
+export type ThemeType = "light" | "dark";
+
+export const lightTheme = {
+  PRIMARY: PRIMARY_ORANGE,
+  BACKGROUND: WHITE,
+  CARD: LIGHT_GRAY,
+  TEXT: DARK_GRAY,
+  SUBTEXT: MEDIUM_GRAY,
+  BORDER: LIGHT_GRAY,
+  BUTTON: PRIMARY_ORANGE,
+  BUTTON_TEXT: WHITE,
+  PLACEHOLDER: MEDIUM_GRAY,
+};
+
+export const darkTheme = {
+  PRIMARY: PRIMARY_ORANGE,
+  BACKGROUND: DARK_GRAY,
+  CARD: MEDIUM_GRAY,
+  TEXT: WHITE,
+  SUBTEXT: LIGHT_GRAY,
+  BORDER: MEDIUM_GRAY,
+  BUTTON: PRIMARY_ORANGE,
+  BUTTON_TEXT: DARK_GRAY,
+  PLACEHOLDER: LIGHT_GRAY,
+};
+
+export const themes = {
+  light: lightTheme,
+  dark: darkTheme,
+};
