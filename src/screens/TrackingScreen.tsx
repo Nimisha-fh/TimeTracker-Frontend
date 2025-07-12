@@ -1,6 +1,7 @@
 import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import CustomHeader from "@/components/CustomHeader";
 import {
   PRIMARY_ORANGE,
   DARK_GRAY,
@@ -12,7 +13,8 @@ import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
 
 const TrackingScreen: React.FC = () => {
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={{ flex: 1 }}>
+      <CustomHeader />
       <View style={styles.content}>
         <Text style={styles.title}>Time Tracking</Text>
         <Text style={styles.subtitle}>Track your time here</Text>

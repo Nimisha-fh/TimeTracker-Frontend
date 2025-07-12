@@ -1,18 +1,14 @@
 import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import {
-  PRIMARY_ORANGE,
-  DARK_GRAY,
-  MEDIUM_GRAY,
-  LIGHT_GRAY,
-  WHITE,
-} from "@colors";
+import CustomHeader from "@/components/CustomHeader";
+import { DARK_GRAY, MEDIUM_GRAY, LIGHT_GRAY, WHITE } from "@colors";
 import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
 
 const HistoryScreen: React.FC = () => {
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={{ flex: 1 }}>
+      <CustomHeader />
       <View style={styles.content}>
         <Text style={styles.title}>History</Text>
         <Text style={styles.subtitle}>View your tracking history</Text>

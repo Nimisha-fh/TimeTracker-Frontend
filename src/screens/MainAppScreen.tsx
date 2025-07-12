@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { Button, Card } from "@rneui/themed";
 import { SafeAreaView } from "react-native-safe-area-context";
+import CustomHeader from "@/components/CustomHeader";
 import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
 import {
   PRIMARY_ORANGE,
@@ -28,7 +29,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const { user } = useAppSelector((state) => state.auth);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={{ flex: 1 }}>
+      <CustomHeader />
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Header */}
         <View style={styles.header}>

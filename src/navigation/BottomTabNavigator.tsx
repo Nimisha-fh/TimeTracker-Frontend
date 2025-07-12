@@ -1,5 +1,6 @@
 import React from "react";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BottomTabParamList } from "./types";
 import { Icon } from "@rneui/themed";
 import {
@@ -13,7 +14,6 @@ import MainAppScreen from "@/screens/MainAppScreen";
 import TrackingScreen from "@/screens/TrackingScreen";
 import HistoryScreen from "@/screens/HistoryScreen";
 import ProfileScreen from "@/screens/ProfileScreen";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const Tab = createBottomTabNavigator<BottomTabParamList>();
 
@@ -23,6 +23,7 @@ const BottomTabNavigator: React.FC = () => {
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
+        headerShown: false,
         tabBarIcon: ({ focused, color, size }) => {
           let iconName: string;
 
@@ -66,7 +67,6 @@ const BottomTabNavigator: React.FC = () => {
         component={MainAppScreen}
         options={{
           title: "Dashboard",
-          headerShown: false,
         }}
       />
       <Tab.Screen
@@ -88,6 +88,7 @@ const BottomTabNavigator: React.FC = () => {
         component={ProfileScreen}
         options={{
           title: "Profile",
+          headerShown: false,
         }}
       />
     </Tab.Navigator>
