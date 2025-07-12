@@ -1,12 +1,12 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { NavigationContainer } from "@react-navigation/native";
 import { createStackNavigator } from "@react-navigation/stack";
 import { RootStackParamList } from "./types";
 import AuthNavigator from "./AuthNavigator";
 import MainNavigator from "./MainNavigator";
-import { useAuth } from "@/context/AuthContext";
-import { View, Text, StyleSheet } from "react-native";
-import LottieView from "lottie-react-native";
+import { useAppSelector, useAppDispatch } from "@/store/hooks";
+import { checkAuthStatus } from "@/store/slices/authSlice";
+import { View, Text, StyleSheet, Image } from "react-native";
 import {
   PRIMARY_ORANGE,
   DARK_GRAY,
@@ -19,17 +19,21 @@ import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
 const Stack = createStackNavigator<RootStackParamList>();
 
 const RootNavigator: React.FC = () => {
-  const { isAuthenticated, loading } = useAuth();
+  const dispatch = useAppDispatch();
+  const { isAuthenticated, loading } = useAppSelector((state) => state.auth);
+
+  useEffect(() => {
+    dispatch(checkAuthStatus());
+  }, [dispatch]);
 
   // Loading screen
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <LottieView
-          source={require("../assets/animations/med.json")}
-          autoPlay
-          loop
+        <Image
+          source={require("@assets/images/appLogo.png")}
           style={styles.loadingAnimation}
+          resizeMode="contain"
         />
         <Text style={styles.loadingText}>Loading...</Text>
       </View>

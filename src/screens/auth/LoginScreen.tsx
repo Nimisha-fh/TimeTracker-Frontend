@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -6,9 +6,11 @@ import {
   TouchableOpacity,
   Alert,
   KeyboardAvoidingView,
+  EmitterSubscription,
   Platform,
   Image,
   ScrollView,
+  Keyboard,
 } from "react-native";
 import { Input, Button } from "@rneui/themed";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -16,7 +18,8 @@ import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
 import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, WHITE } from "@colors";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { AuthStackParamList } from "@/navigation/types";
-import { useAuth } from "@/context/AuthContext";
+import { useAppSelector } from "@/store/hooks";
+import { getAuthService } from "@/services/Auth";
 
 type LoginScreenNavigationProp = StackNavigationProp<
   AuthStackParamList,
@@ -30,9 +33,28 @@ interface LoginScreenProps {
 const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const { login } = useAuth();
+  const { loading, error } = useAppSelector((state) => state.auth);
+  const [isKeyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showEvent =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent =
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+    const showSub: EmitterSubscription = Keyboard.addListener(showEvent, () => {
+      setKeyboardVisible(true);
+    });
+    const hideSub: EmitterSubscription = Keyboard.addListener(hideEvent, () => {
+      setKeyboardVisible(false);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const handleLogin = async () => {
     if (!username.trim() || !password.trim()) {
@@ -40,19 +62,23 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
       return;
     }
 
-    setIsLoading(true);
     try {
-      const success = await login(username.trim(), password);
+      const authService = getAuthService();
+      const response = await authService.login({
+        username: username.trim(),
+        password,
+      });
 
-      if (!success) {
-        Alert.alert("Login Failed", "Invalid username or password");
+      if (!response.success) {
+        Alert.alert(
+          "Login Failed",
+          response.message || "Please check your credentials and try again"
+        );
       }
-      // If successful, the AuthContext will automatically update
+      // If successful, Redux will automatically update the state
       // and the RootNavigator will switch to the main app
     } catch (error) {
-      Alert.alert("Error", "An unexpected error occurred");
-    } finally {
-      setIsLoading(false);
+      Alert.alert("Error", "An unexpected error occurred. Please try again.");
     }
   };
 
@@ -60,10 +86,12 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.keyboardView}
+        style={{ flex: 1 }}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 20}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {/* Header Section */}
@@ -113,33 +141,40 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
               inputStyle={styles.input}
               autoCapitalize="none"
             />
-
-            <Button
-              title={isLoading ? "Signing In..." : "Sign In"}
-              onPress={handleLogin}
-              disabled={isLoading}
-              containerStyle={styles.buttonContainer}
-              buttonStyle={styles.button}
-              titleStyle={styles.buttonText}
-              loading={isLoading}
-            />
-
-            <TouchableOpacity
-              style={styles.forgotPassword}
-              onPress={() => navigation.navigate("ForgotPassword")}
-            >
-              <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Footer Section */}
-          <View style={styles.footerSection}>
-            <Text style={styles.footerText}>Don't have an account? </Text>
-            <TouchableOpacity onPress={() => navigation.navigate("Register")}>
-              <Text style={styles.signUpText}>Sign Up</Text>
-            </TouchableOpacity>
           </View>
         </ScrollView>
+        {/* Button always above the keyboard */}
+        <View style={styles.buttonWrapper}>
+          <Button
+            title={loading ? "Signing In..." : "Sign In"}
+            onPress={handleLogin}
+            disabled={loading}
+            buttonStyle={styles.button}
+            titleStyle={styles.buttonText}
+            loading={loading}
+          />
+
+          {/* Footer Section */}
+          {!isKeyboardVisible && (
+            <>
+              <TouchableOpacity
+                style={styles.forgotPassword}
+                onPress={() => navigation.navigate("ForgotPassword")}
+              >
+                <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
+              </TouchableOpacity>
+
+              <View style={styles.footerSection}>
+                <Text style={styles.footerText}>Don't have an account? </Text>
+                <TouchableOpacity
+                  onPress={() => navigation.navigate("Register")}
+                >
+                  <Text style={styles.signUpText}>Sign Up</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
+        </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -154,17 +189,17 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: horizontalScale(20),
   },
   headerSection: {
     alignItems: "center",
-    marginTop: verticalScale(40),
-    marginBottom: verticalScale(40),
+    justifyContent: "flex-start",
+    marginBottom: verticalScale(20),
   },
   logo: {
-    width: horizontalScale(200),
-    height: verticalScale(200),
+    width: horizontalScale(120), // reduce size
+    height: verticalScale(120),
     resizeMode: "contain",
   },
   title: {
@@ -179,7 +214,6 @@ const styles = StyleSheet.create({
     marginTop: verticalScale(8),
   },
   formSection: {
-    flex: 1,
     justifyContent: "center",
   },
   inputContainer: {
@@ -233,6 +267,10 @@ const styles = StyleSheet.create({
     color: PRIMARY_ORANGE,
     fontSize: moderateScale(14),
     fontWeight: "600",
+  },
+  buttonWrapper: {
+    paddingHorizontal: horizontalScale(20),
+    backgroundColor: WHITE,
   },
 });
 

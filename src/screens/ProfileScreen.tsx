@@ -17,10 +17,14 @@ import {
   WHITE,
 } from "@colors";
 import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
-import { useAuth } from "@/context/AuthContext";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { logout } from "@/store/slices/authSlice";
+
+import { getAuthService } from "@/services/Auth";
 
 const ProfileScreen: React.FC = () => {
-  const { user, logout } = useAuth();
+  const dispatch = useAppDispatch();
+  const { user } = useAppSelector((state) => state.auth);
 
   const handleLogout = async () => {
     Alert.alert("Logout", "Are you sure you want to logout?", [
@@ -33,7 +37,9 @@ const ProfileScreen: React.FC = () => {
         style: "destructive",
         onPress: async () => {
           try {
-            await logout();
+            const authService = getAuthService();
+            await authService.logout();
+            dispatch(logout());
           } catch (error) {
             Alert.alert("Error", "Failed to logout");
           }

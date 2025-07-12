@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -8,10 +8,11 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  Keyboard,
+  EmitterSubscription,
 } from "react-native";
 import { Input, Button } from "@rneui/themed";
 import { SafeAreaView } from "react-native-safe-area-context";
-import LottieView from "lottie-react-native";
 import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
 import {
   PRIMARY_ORANGE,
@@ -37,6 +38,26 @@ const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
 }) => {
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isKeyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showEvent =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent =
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+    const showSub: EmitterSubscription = Keyboard.addListener(showEvent, () => {
+      setKeyboardVisible(true);
+    });
+    const hideSub: EmitterSubscription = Keyboard.addListener(hideEvent, () => {
+      setKeyboardVisible(false);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const validateEmail = (email: string) => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -82,6 +103,7 @@ const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.keyboardView}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 20}
       >
         <View style={styles.content}>
           {/* Header Section */}
@@ -92,8 +114,8 @@ const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
             />
             <Text style={styles.title}>Forgot Password?</Text>
             <Text style={styles.subtitle}>
-              Enter your email address and we'll send you a link to reset your
-              password
+              Enter your registered email address and we'll send you a link to
+              reset your password
             </Text>
           </View>
 
@@ -114,24 +136,26 @@ const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({
               autoCorrect={false}
               keyboardType="email-address"
             />
-
-            <Button
-              title={isLoading ? "Sending..." : "Send Reset Link"}
-              onPress={handleResetPassword}
-              disabled={isLoading}
-              containerStyle={styles.buttonContainer}
-              buttonStyle={styles.button}
-              titleStyle={styles.buttonText}
-              loading={isLoading}
-            />
           </View>
-
+        </View>
+        {/* Button always above the keyboard */}
+        <View style={styles.buttonWrapper}>
+          <Button
+            title={isLoading ? "Sending..." : "Send Reset Link"}
+            onPress={handleResetPassword}
+            disabled={isLoading}
+            buttonStyle={styles.button}
+            titleStyle={styles.buttonText}
+            loading={isLoading}
+          />
           {/* Footer Section */}
-          <View style={styles.footerSection}>
-            <TouchableOpacity onPress={() => navigation.navigate("Login")}>
-              <Text style={styles.backToLoginText}>Back to Login</Text>
-            </TouchableOpacity>
-          </View>
+          {!isKeyboardVisible && (
+            <View style={styles.footerSection}>
+              <TouchableOpacity onPress={() => navigation.navigate("Login")}>
+                <Text style={styles.backToLoginText}>Back to Login</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -149,15 +173,14 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: horizontalScale(20),
-    justifyContent: "center",
   },
   headerSection: {
     alignItems: "center",
     marginBottom: verticalScale(40),
   },
   logo: {
-    width: horizontalScale(150),
-    height: verticalScale(150),
+    width: horizontalScale(120), // reduce size
+    height: verticalScale(120),
     resizeMode: "contain",
   },
   title: {
@@ -185,9 +208,6 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(16),
     color: DARK_GRAY,
   },
-  buttonContainer: {
-    marginTop: verticalScale(20),
-  },
   button: {
     backgroundColor: PRIMARY_ORANGE,
     borderRadius: moderateScale(12),
@@ -200,6 +220,7 @@ const styles = StyleSheet.create({
     },
     shadowOpacity: 0.25,
     shadowRadius: 3.84,
+    marginBottom: verticalScale(20),
   },
   buttonText: {
     fontSize: moderateScale(16),
@@ -212,6 +233,10 @@ const styles = StyleSheet.create({
     color: PRIMARY_ORANGE,
     fontSize: moderateScale(16),
     fontWeight: "500",
+  },
+  buttonWrapper: {
+    paddingHorizontal: horizontalScale(20),
+    backgroundColor: WHITE,
   },
 });
 

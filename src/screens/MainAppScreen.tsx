@@ -4,12 +4,11 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  Alert,
   ScrollView,
+  Image,
 } from "react-native";
 import { Button, Card } from "@rneui/themed";
 import { SafeAreaView } from "react-native-safe-area-context";
-import LottieView from "lottie-react-native";
 import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
 import {
   PRIMARY_ORANGE,
@@ -19,35 +18,14 @@ import {
   WHITE,
   BLACK,
 } from "@colors";
-import { useAuth } from "@/context/AuthContext";
+import { useAppSelector } from "@/store/hooks";
 
 interface MainAppScreenProps {
   navigation: any;
 }
 
 const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
-  const { user, logout } = useAuth();
-
-  const handleLogout = async () => {
-    Alert.alert("Logout", "Are you sure you want to logout?", [
-      {
-        text: "Cancel",
-        style: "cancel",
-      },
-      {
-        text: "Logout",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await logout();
-            // AuthContext will automatically handle the navigation
-          } catch (error) {
-            Alert.alert("Error", "Failed to logout");
-          }
-        },
-      },
-    ]);
-  };
+  const { user } = useAppSelector((state) => state.auth);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -55,11 +33,10 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.welcomeSection}>
-            <LottieView
-              source={require("../assets/animations/medical.json")}
-              autoPlay
-              loop
+            <Image
+              source={require("@assets/images/appLogo.png")}
               style={styles.headerAnimation}
+              resizeMode="contain"
             />
             <View style={styles.welcomeText}>
               <Text style={styles.welcomeTitle}>Welcome back!</Text>
@@ -117,15 +94,6 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             </TouchableOpacity>
           </View>
         </Card>
-
-        {/* Logout Button */}
-        <Button
-          title="Logout"
-          onPress={handleLogout}
-          containerStyle={styles.logoutButtonContainer}
-          buttonStyle={styles.logoutButton}
-          titleStyle={styles.logoutButtonText}
-        />
       </ScrollView>
     </SafeAreaView>
   );

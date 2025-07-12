@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -8,7 +8,8 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Image,
+  Keyboard,
+  EmitterSubscription,
 } from "react-native";
 import { Input, Button } from "@rneui/themed";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -27,7 +28,8 @@ import {
 } from "@colors";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { AuthStackParamList } from "@/navigation/types";
-import { useAuth } from "@/context/AuthContext";
+import { useAppSelector } from "@/store/hooks";
+import { getAuthService } from "@/services/Auth";
 
 type RegisterScreenNavigationProp = StackNavigationProp<
   AuthStackParamList,
@@ -43,10 +45,29 @@ const RegisterScreen: React.FC<RegisterScreenProps> = ({ navigation }) => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const { register } = useAuth();
+  const { loading, error } = useAppSelector((state) => state.auth);
+  const [isKeyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showEvent =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent =
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+    const showSub: EmitterSubscription = Keyboard.addListener(showEvent, () => {
+      setKeyboardVisible(true);
+    });
+    const hideSub: EmitterSubscription = Keyboard.addListener(hideEvent, () => {
+      setKeyboardVisible(false);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const validateForm = () => {
     if (!username.trim()) {
@@ -97,23 +118,25 @@ const RegisterScreen: React.FC<RegisterScreenProps> = ({ navigation }) => {
       return;
     }
 
-    setIsLoading(true);
     try {
-      const success = await register(username.trim(), email.trim(), password);
+      const authService = getAuthService();
+      const response = await authService.register({
+        username: username.trim(),
+        email: email.trim(),
+        password,
+      });
 
-      if (success) {
+      if (response.success) {
         Alert.alert("Success", "Account created successfully!");
-        // The AuthContext will automatically update and switch to main app
+        // Redux will automatically update and switch to main app
       } else {
         Alert.alert(
           "Registration Failed",
-          "Please try again with different credentials"
+          response.message || "Please check your information and try again"
         );
       }
     } catch (error) {
-      Alert.alert("Error", "An unexpected error occurred");
-    } finally {
-      setIsLoading(false);
+      Alert.alert("Error", "An unexpected error occurred. Please try again.");
     }
   };
 
@@ -122,6 +145,7 @@ const RegisterScreen: React.FC<RegisterScreenProps> = ({ navigation }) => {
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.keyboardView}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 20}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -207,26 +231,28 @@ const RegisterScreen: React.FC<RegisterScreenProps> = ({ navigation }) => {
               inputStyle={styles.input}
               autoCapitalize="none"
             />
-
-            <Button
-              title={isLoading ? "Creating Account..." : "Create Account"}
-              onPress={handleRegister}
-              disabled={isLoading}
-              containerStyle={styles.buttonContainer}
-              buttonStyle={styles.button}
-              titleStyle={styles.buttonText}
-              loading={isLoading}
-            />
-          </View>
-
-          {/* Footer Section */}
-          <View style={styles.footerSection}>
-            <Text style={styles.footerText}>Already have an account? </Text>
-            <TouchableOpacity onPress={() => navigation.navigate("Login")}>
-              <Text style={styles.signInText}>Sign In</Text>
-            </TouchableOpacity>
           </View>
         </ScrollView>
+        {/* Button always above the keyboard */}
+        <View style={styles.buttonWrapper}>
+          <Button
+            title={loading ? "Creating Account..." : "Create Account"}
+            onPress={handleRegister}
+            disabled={loading}
+            buttonStyle={styles.button}
+            titleStyle={styles.buttonText}
+            loading={loading}
+          />
+          {/* Footer Section */}
+          {!isKeyboardVisible && (
+            <View style={styles.footerSection}>
+              <Text style={styles.footerText}>Already have an account? </Text>
+              <TouchableOpacity onPress={() => navigation.navigate("Login")}>
+                <Text style={styles.signInText}>Sign In</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -291,6 +317,7 @@ const styles = StyleSheet.create({
     },
     shadowOpacity: 0.25,
     shadowRadius: 3.84,
+    marginBottom: verticalScale(20),
   },
   buttonText: {
     fontSize: moderateScale(16),
@@ -310,6 +337,10 @@ const styles = StyleSheet.create({
     color: PRIMARY_ORANGE,
     fontSize: moderateScale(14),
     fontWeight: "600",
+  },
+  buttonWrapper: {
+    paddingHorizontal: horizontalScale(20),
+    backgroundColor: WHITE,
   },
 });
 
