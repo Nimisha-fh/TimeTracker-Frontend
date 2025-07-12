@@ -13,10 +13,13 @@ import MainAppScreen from "@/screens/MainAppScreen";
 import TrackingScreen from "@/screens/TrackingScreen";
 import HistoryScreen from "@/screens/HistoryScreen";
 import ProfileScreen from "@/screens/ProfileScreen";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const Tab = createBottomTabNavigator<BottomTabParamList>();
 
 const BottomTabNavigator: React.FC = () => {
+  const insets = useSafeAreaInsets();
+
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -45,9 +48,9 @@ const BottomTabNavigator: React.FC = () => {
           backgroundColor: WHITE,
           borderTopColor: LIGHT_GRAY,
           borderTopWidth: 1,
-          paddingBottom: 5,
+          paddingBottom: 5 + insets.bottom,
           paddingTop: 5,
-          height: 60,
+          height: 60 + insets.bottom,
         },
         headerStyle: {
           backgroundColor: DARK_GRAY,
