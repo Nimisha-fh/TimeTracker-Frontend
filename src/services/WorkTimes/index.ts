@@ -2,6 +2,7 @@ import { AxiosInstance } from "axios";
 
 export interface WorkStatusResponse {
   is_working: boolean;
+  work_completed: boolean;
   start_work_time: string | null;
   end_work_time: string | null;
   current_duration_seconds: number;

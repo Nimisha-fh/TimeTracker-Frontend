@@ -21,6 +21,7 @@ import {
 } from "@colors";
 import { useAppSelector } from "@/store/hooks";
 import { getWorkTimesService } from "@/services/WorkTimes";
+import { useActivityLogsService } from "@/services/ActivityLogs";
 
 interface MainAppScreenProps {
   navigation: any;
@@ -38,6 +39,10 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const [workTime, setWorkTime] = useState(0);
   const [workStartTime, setWorkStartTime] = useState<Date | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isSyncingActivities, setIsSyncingActivities] = useState(false);
+
+  // Activity logs service
+  const activityLogsService = useActivityLogsService();
 
   // Activity states
   const [activities, setActivities] = useState<Record<string, ActivityState>>({
@@ -47,9 +52,18 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     "Quality Task": { isActive: false, time: 0, startTime: null },
   });
 
-  // Get work status on component mount
+  // Activity type mapping for API calls
+  const activityTypeMapping = {
+    Walking: "walking",
+    Waiting: "waiting",
+    Assembly: "assembly",
+    "Quality Task": "quality_task",
+  };
+
+  // Get work status and active activities on component mount
   useEffect(() => {
     getWorkStatus();
+    getActiveActivities();
   }, []);
 
   // Timer effect for work time
@@ -104,7 +118,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       const response = await workTimesService.getWorkStatus();
 
       if (response.success && response.data) {
-        const { is_working, current_duration_seconds } = response.data;
+        const { is_working, work_completed, current_duration_seconds } =
+          response.data;
         setIsWorking(is_working);
         setWorkTime(current_duration_seconds);
 
@@ -112,9 +127,60 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         if (is_working && response.data.start_work_time) {
           setWorkStartTime(new Date(response.data.start_work_time));
         }
+
+        // If work is completed, show a message
+        if (work_completed) {
+          console.log("Work day already completed today");
+        }
       }
     } catch (error) {
       console.error("Error getting work status:", error);
+    }
+  };
+
+  const getActiveActivities = async () => {
+    try {
+      setIsSyncingActivities(true);
+      const response = await activityLogsService.getActiveActivities();
+
+      if (response.active_activities) {
+        // Update local activity states based on backend data
+        const updatedActivities = { ...activities };
+
+        // Reset all activities to inactive first
+        Object.keys(updatedActivities).forEach((activityName) => {
+          updatedActivities[activityName] = {
+            ...updatedActivities[activityName],
+            isActive: false,
+            time: 0,
+            startTime: null,
+          };
+        });
+
+        // Set active activities from backend
+        response.active_activities.forEach((activeActivity) => {
+          const activityName = Object.keys(activityTypeMapping).find(
+            (key) =>
+              activityTypeMapping[key as keyof typeof activityTypeMapping] ===
+              activeActivity.activity_type
+          );
+
+          if (activityName) {
+            updatedActivities[activityName] = {
+              ...updatedActivities[activityName],
+              isActive: true,
+              time: 0, // Will be calculated by timer
+              startTime: new Date(activeActivity.start_time),
+            };
+          }
+        });
+
+        setActivities(updatedActivities);
+      }
+    } catch (error) {
+      console.error("Error getting active activities:", error);
+    } finally {
+      setIsSyncingActivities(false);
     }
   };
 
@@ -141,6 +207,22 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         ]
       );
     } else {
+      // Check if work has been completed today
+      const workTimesService = getWorkTimesService();
+      try {
+        const statusResponse = await workTimesService.getWorkStatus();
+        if (statusResponse.success && statusResponse.data?.work_completed) {
+          Alert.alert(
+            "Work Day Completed",
+            "You have already completed your work day today. You cannot start work again after ending your work day.",
+            [{ text: "OK", style: "default" }]
+          );
+          return;
+        }
+      } catch (error) {
+        console.error("Error checking work status:", error);
+      }
+
       // Start work - show confirmation with caution
       Alert.alert(
         "Start Work Day",
@@ -255,7 +337,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     }
   };
 
-  const handleActivityPress = (activity: string) => {
+  const handleActivityPress = async (activity: string) => {
     if (!isWorking) {
       Alert.alert(
         "Work Not Started",
@@ -265,25 +347,43 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     }
 
     const currentActivity = activities[activity];
+    const activityType =
+      activityTypeMapping[activity as keyof typeof activityTypeMapping];
 
     if (currentActivity.isActive) {
       // Stop the activity
-      setActivities((prevActivities) => ({
-        ...prevActivities,
-        [activity]: {
-          ...prevActivities[activity],
-          isActive: false,
-          startTime: null,
-        },
-      }));
+      try {
+        setIsLoading(true);
 
-      Alert.alert(
-        "Activity Stopped",
-        `${activity} activity has been stopped.\nDuration: ${formatTime(
-          currentActivity.time
-        )}`,
-        [{ text: "OK", style: "default" }]
-      );
+        // Call the API to stop the activity
+        const response = await activityLogsService.stopActivity(activityType);
+
+        // Update local state
+        setActivities((prevActivities) => ({
+          ...prevActivities,
+          [activity]: {
+            ...prevActivities[activity],
+            isActive: false,
+            startTime: null,
+          },
+        }));
+
+        Alert.alert(
+          "Activity Stopped",
+          `${activity} activity has been stopped successfully.\nDuration: ${formatTime(
+            currentActivity.time
+          )}`,
+          [{ text: "OK", style: "default" }]
+        );
+      } catch (error: any) {
+        console.error("Error stopping activity:", error);
+        Alert.alert(
+          "Error",
+          error.response?.data?.message || "Failed to stop activity"
+        );
+      } finally {
+        setIsLoading(false);
+      }
     } else {
       // Check if any other activity is active
       const hasActiveActivity = Object.values(activities).some(
@@ -300,21 +400,37 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
 
       // Start the activity
-      setActivities((prevActivities) => ({
-        ...prevActivities,
-        [activity]: {
-          ...prevActivities[activity],
-          isActive: true,
-          time: 0,
-          startTime: new Date(),
-        },
-      }));
+      try {
+        setIsLoading(true);
 
-      Alert.alert(
-        "Activity Started",
-        `${activity} activity has been started.`,
-        [{ text: "OK", style: "default" }]
-      );
+        // Call the API to start the activity
+        const response = await activityLogsService.startActivity(activityType);
+
+        // Update local state
+        setActivities((prevActivities) => ({
+          ...prevActivities,
+          [activity]: {
+            ...prevActivities[activity],
+            isActive: true,
+            time: 0,
+            startTime: new Date(),
+          },
+        }));
+
+        Alert.alert(
+          "Activity Started",
+          `${activity} activity has been started successfully.`,
+          [{ text: "OK", style: "default" }]
+        );
+      } catch (error: any) {
+        console.error("Error starting activity:", error);
+        Alert.alert(
+          "Error",
+          error.response?.data?.message || "Failed to start activity"
+        );
+      } finally {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -372,9 +488,10 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               styles.walkingButton,
               !isWorking && styles.disabledButton,
               activities.Walking.isActive && styles.activeActivityButton,
+              isLoading && styles.loadingButton,
             ]}
             onPress={() => handleActivityPress("Walking")}
-            disabled={!isWorking}
+            disabled={!isWorking || isLoading}
           >
             <Icon
               name="pulse"
@@ -409,9 +526,10 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               styles.waitingButton,
               !isWorking && styles.disabledButton,
               activities.Waiting.isActive && styles.activeActivityButton,
+              isLoading && styles.loadingButton,
             ]}
             onPress={() => handleActivityPress("Waiting")}
-            disabled={!isWorking}
+            disabled={!isWorking || isLoading}
           >
             <Icon
               name="time"
@@ -446,9 +564,10 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               styles.assemblyButton,
               !isWorking && styles.disabledButton,
               activities.Assembly.isActive && styles.activeActivityButton,
+              isLoading && styles.loadingButton,
             ]}
             onPress={() => handleActivityPress("Assembly")}
-            disabled={!isWorking}
+            disabled={!isWorking || isLoading}
           >
             <Icon
               name="cube"
@@ -484,9 +603,10 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               !isWorking && styles.disabledButton,
               activities["Quality Task"].isActive &&
                 styles.activeActivityButton,
+              isLoading && styles.loadingButton,
             ]}
             onPress={() => handleActivityPress("Quality Task")}
-            disabled={!isWorking}
+            disabled={!isWorking || isLoading}
           >
             <Icon
               name="warning"
@@ -531,8 +651,12 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
                         {activityName}
                       </Text>
                       <TouchableOpacity
-                        style={styles.stopActivityButton}
+                        style={[
+                          styles.stopActivityButton,
+                          isLoading && styles.loadingButton,
+                        ]}
                         onPress={() => handleActivityPress(activityName)}
+                        disabled={isLoading}
                       >
                         <Icon
                           name="stop"
@@ -555,7 +679,9 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         <View style={styles.historySection}>
           <View style={styles.historyHeader}>
             <Text style={styles.historyTitle}>Activity History</Text>
-            <Text style={styles.syncStatus}>Never synced</Text>
+            <Text style={styles.syncStatus}>
+              {isSyncingActivities ? "Syncing..." : "Synced"}
+            </Text>
           </View>
           <View style={styles.noHistoryContainer}>
             <Text style={styles.noHistoryText}>No activity history yet</Text>
