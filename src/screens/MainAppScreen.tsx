@@ -281,7 +281,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         });
       }
     } catch (error) {
-      console.error("Error getting active activities:", error);
+      // console.error("Error getting active activities:", error);
     } finally {
       setIsSyncingActivities(false);
     }

@@ -81,7 +81,7 @@ class WorkTimesService {
         customCode: response.data.custom_code,
       };
     } catch (error: any) {
-      console.error("Get work status error:", error);
+      // console.error("Get work status error:", error);
 
       const backendError = error.response?.data;
       const errorMessage =

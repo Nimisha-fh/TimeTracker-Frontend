@@ -51,6 +51,11 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
     const requestInterceptor = axiosInstance.interceptors.request.use(
       async (config: InternalAxiosRequestConfig) => {
         try {
+          // Don't add access token to refresh endpoint
+          if (config.url === "/auth/refresh") {
+            return config;
+          }
+
           const token = await AsyncStorage.getItem("access_token");
           if (token && config.headers) {
             config.headers.Authorization = `Bearer ${token}`;
@@ -72,52 +77,11 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
         return response;
       },
       async (error: AxiosError) => {
-        const originalRequest = error.config as any;
-
-        // Handle 401 errors (unauthorized)
-        if (error.response?.status === 401 && !originalRequest._retry) {
-          originalRequest._retry = true;
-
-          try {
-            const refreshToken = await AsyncStorage.getItem("refresh_token");
-
-            if (refreshToken) {
-              // Try to refresh the token
-              const refreshResponse = await axios.post(
-                `${API_BASE_URL}/auth/refresh`,
-                {},
-                {
-                  headers: {
-                    Authorization: `Bearer ${refreshToken}`,
-                  },
-                }
-              );
-
-              if (refreshResponse.data?.access_token) {
-                await AsyncStorage.setItem(
-                  "access_token",
-                  refreshResponse.data.access_token
-                );
-
-                // Retry the original request with new token
-                originalRequest.headers.Authorization = `Bearer ${refreshResponse.data.access_token}`;
-                return axiosInstance(originalRequest);
-              }
-            }
-          } catch (refreshError) {
-            console.error("Token refresh failed:", refreshError);
-          }
-
-          // If refresh fails, clear tokens and logout
-          await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
-          dispatch(logout());
-        }
-
         // Handle other errors
         if (error.response?.status && error.response.status >= 500) {
           console.error("Server error:", error.response.data);
         } else if (error.response?.status && error.response.status >= 400) {
-          console.error("Client error:", error.response.data);
+          // console.error("Client error:", error.response.data);
         }
 
         return Promise.reject(error);

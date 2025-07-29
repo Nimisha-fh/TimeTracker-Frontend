@@ -71,7 +71,9 @@ class AuthService {
       // Handle backend response format
       if (response.data.success && response.data.data) {
         const authData = response.data.data;
+
         await this.setTokens(authData.access_token, authData.refresh_token);
+
         store.dispatch(setUser(authData.user));
       }
 
@@ -164,17 +166,23 @@ class AuthService {
     try {
       store.dispatch(setLoading(true));
 
-      const response = await this.axiosInstance.post("/auth/logout");
+      // Try to call logout API if we have tokens
+      const hasTokens = await this.isAuthenticated();
+      if (hasTokens) {
+        const response = await this.axiosInstance.post("/auth/logout");
+      }
 
+      // Always clear tokens regardless of API call success
       await this.clearTokens();
 
       return {
-        success: response.data.success,
-        data: response.data.data,
-        message: response.data.message,
-        customCode: response.data.custom_code,
+        success: true,
+        data: { message: "Logged out successfully" },
+        message: "Logged out successfully",
       };
     } catch (error: any) {
+      console.error("Logout error:", error);
+
       // Even if logout API fails, clear local tokens
       await this.clearTokens();
 
@@ -261,6 +269,17 @@ class AuthService {
         customCode: response.data.custom_code,
       };
     } catch (error: any) {
+      console.error("Token refresh error:", {
+        message: error.message,
+        status: error.response?.status,
+        data: error.response?.data,
+        config: {
+          url: error.config?.url,
+          method: error.config?.method,
+          headers: error.config?.headers,
+        },
+      });
+
       // Handle backend error response format
       const backendError = error.response?.data;
       const errorMessage = backendError?.message || "Token refresh failed";
@@ -278,30 +297,86 @@ class AuthService {
 
   // Token management
   async setTokens(accessToken: string, refreshToken: string): Promise<void> {
-    await AsyncStorage.setItem("access_token", accessToken);
-    await AsyncStorage.setItem("refresh_token", refreshToken);
+    try {
+      await Promise.all([
+        AsyncStorage.setItem("access_token", accessToken),
+        AsyncStorage.setItem("refresh_token", refreshToken),
+      ]);
+    } catch (error) {
+      console.error("Error storing tokens:", error);
+      throw error;
+    }
   }
 
   async getAccessToken(): Promise<string | null> {
-    return AsyncStorage.getItem("access_token");
+    try {
+      const token = await AsyncStorage.getItem("access_token");
+
+      return token;
+    } catch (error) {
+      console.error("Error getting access token:", error);
+      return null;
+    }
   }
 
   async getRefreshToken(): Promise<string | null> {
-    return AsyncStorage.getItem("refresh_token");
+    try {
+      const token = await AsyncStorage.getItem("refresh_token");
+
+      return token;
+    } catch (error) {
+      console.error("Error getting refresh token:", error);
+      return null;
+    }
   }
 
   async setAccessToken(token: string): Promise<void> {
-    await AsyncStorage.setItem("access_token", token);
+    try {
+      await AsyncStorage.setItem("access_token", token);
+    } catch (error) {
+      console.error("Error storing access token:", error);
+      throw error;
+    }
   }
 
   async clearTokens(): Promise<void> {
-    await AsyncStorage.removeItem("access_token");
-    await AsyncStorage.removeItem("refresh_token");
+    try {
+      await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
+    } catch (error) {
+      console.error("Error clearing tokens:", error);
+      // Don't throw error here as we want to clear tokens even if there's an error
+    }
   }
 
   async isAuthenticated(): Promise<boolean> {
-    const token = await this.getAccessToken();
-    return !!token;
+    try {
+      const token = await this.getAccessToken();
+      const refreshToken = await this.getRefreshToken();
+      return !!(token && refreshToken);
+    } catch (error) {
+      console.error("Error checking authentication:", error);
+      return false;
+    }
+  }
+
+  async hasValidTokens(): Promise<{
+    hasAccessToken: boolean;
+    hasRefreshToken: boolean;
+  }> {
+    try {
+      const [accessToken, refreshToken] = await Promise.all([
+        this.getAccessToken(),
+        this.getRefreshToken(),
+      ]);
+
+      return {
+        hasAccessToken: !!accessToken,
+        hasRefreshToken: !!refreshToken,
+      };
+    } catch (error) {
+      console.error("Error checking token validity:", error);
+      return { hasAccessToken: false, hasRefreshToken: false };
+    }
   }
 }
 

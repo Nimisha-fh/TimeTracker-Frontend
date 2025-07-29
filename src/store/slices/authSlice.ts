@@ -61,18 +61,21 @@ export const refreshTokenAndGetProfile = createAsyncThunk(
 
       // First refresh the token
       const refreshResponse = await authService.refreshToken();
+
       if (!refreshResponse.success) {
         return rejectWithValue("Token refresh failed");
       }
 
       // Then get profile with new token
       const profileResponse = await authService.getProfile();
+
       if (profileResponse.success && profileResponse.data?.user) {
         return profileResponse.data.user;
       } else {
         return rejectWithValue("Failed to fetch profile after token refresh");
       }
     } catch (error) {
+      console.error("Error in refreshTokenAndGetProfile:", error);
       return rejectWithValue("Failed to refresh token and get profile");
     }
   }
@@ -84,32 +87,39 @@ export const checkAuthStatus = createAsyncThunk(
   async (_, { dispatch, rejectWithValue }) => {
     try {
       const token = await AsyncStorage.getItem("access_token");
+      const refreshToken = await AsyncStorage.getItem("refresh_token");
 
-      if (token) {
-        try {
-          // Try to get profile with current token
-          const profileResult = await dispatch(getProfile()).unwrap();
-          return { isAuthenticated: true, user: profileResult };
-        } catch (profileError) {
-          // If profile fetch fails, try to refresh token
-          console.log("Profile fetch failed, attempting token refresh...");
-          try {
-            const refreshedProfile = await dispatch(
-              refreshTokenAndGetProfile()
-            ).unwrap();
-            return { isAuthenticated: true, user: refreshedProfile };
-          } catch (refreshError) {
-            // If refresh also fails, user needs to login again
-            console.log("Token refresh failed, clearing tokens...");
-            await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
-            return { isAuthenticated: false, user: null };
-          }
-        }
-      } else {
+      if (!token) {
         return { isAuthenticated: false, user: null };
       }
+
+      // Check if we have both tokens
+      if (!refreshToken) {
+        await AsyncStorage.removeItem("access_token");
+        return { isAuthenticated: false, user: null };
+      }
+
+      try {
+        // Try to get profile with current token
+        const profileResult = await dispatch(getProfile()).unwrap();
+        return { isAuthenticated: true, user: profileResult };
+      } catch (profileError) {
+        // If profile fetch fails, try to refresh token
+        try {
+          const refreshedProfile = await dispatch(
+            refreshTokenAndGetProfile()
+          ).unwrap();
+          return { isAuthenticated: true, user: refreshedProfile };
+        } catch (refreshError) {
+          // If refresh also fails, clear all tokens and require login
+          await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
+          return { isAuthenticated: false, user: null };
+        }
+      }
     } catch (error) {
-      return rejectWithValue("Failed to check authentication status");
+      // Clear tokens on any error and require login
+      await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
+      return { isAuthenticated: false, user: null };
     }
   }
 );

@@ -157,7 +157,7 @@ export const useActivityLogsService = () => {
         const response = await axiosInstance.get("/activity-logs/active");
         return response.data.data;
       } catch (error) {
-        console.error("Error getting active activities:", error);
+        // console.error("Error getting active activities:", error);
         throw error;
       }
     },
