@@ -5,8 +5,11 @@ import { RootStackParamList } from "./types";
 import AuthNavigator from "./AuthNavigator";
 import MainNavigator from "./MainNavigator";
 import { useAppSelector, useAppDispatch } from "@/store/hooks";
-import { checkAuthStatus } from "@/store/slices/authSlice";
-import { View, Text, StyleSheet, Image } from "react-native";
+import {
+  checkAuthStatus,
+  refreshTokenAndGetProfile,
+} from "@/store/slices/authSlice";
+import { View, Text, StyleSheet, Image, AppState } from "react-native";
 import {
   PRIMARY_ORANGE,
   DARK_GRAY,
@@ -20,13 +23,36 @@ const Stack = createStackNavigator<RootStackParamList>();
 
 const RootNavigator: React.FC = () => {
   const dispatch = useAppDispatch();
-  const { isAuthenticated, loading } = useAppSelector((state) => state.auth);
+  const { isAuthenticated, loading, user } = useAppSelector(
+    (state) => state.auth
+  );
 
   useEffect(() => {
     dispatch(checkAuthStatus());
   }, [dispatch]);
 
-  // Loading screen
+  // Handle app state changes to refresh tokens when app becomes active
+  useEffect(() => {
+    const handleAppStateChange = (nextAppState: string) => {
+      if (nextAppState === "active" && isAuthenticated && user) {
+        // Refresh tokens when app becomes active to ensure user stays logged in
+        dispatch(refreshTokenAndGetProfile()).catch((error) => {
+          console.warn("Token refresh failed on app state change:", error);
+        });
+      }
+    };
+
+    const subscription = AppState.addEventListener(
+      "change",
+      handleAppStateChange
+    );
+
+    return () => {
+      subscription?.remove();
+    };
+  }, [isAuthenticated, user, dispatch]);
+
+  // Show loading screen when checking auth status
   if (loading) {
     return (
       <View style={styles.loadingContainer}>

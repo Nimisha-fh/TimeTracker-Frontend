@@ -31,13 +31,83 @@ const initialState: AuthState = {
   error: null,
 };
 
-// Async thunks
-export const checkAuthStatus = createAsyncThunk(
-  "auth/checkStatus",
+// Get Profile API call
+export const getProfile = createAsyncThunk(
+  "auth/getProfile",
   async (_, { rejectWithValue }) => {
     try {
+      const { getAuthService } = await import("@/services/Auth");
+      const authService = getAuthService();
+      const response = await authService.getProfile();
+
+      if (response.success && response.data?.user) {
+        return response.data.user;
+      } else {
+        return rejectWithValue("Failed to fetch profile");
+      }
+    } catch (error) {
+      return rejectWithValue("Failed to fetch profile");
+    }
+  }
+);
+
+// Refresh token and get profile
+export const refreshTokenAndGetProfile = createAsyncThunk(
+  "auth/refreshTokenAndGetProfile",
+  async (_, { rejectWithValue }) => {
+    try {
+      const { getAuthService } = await import("@/services/Auth");
+      const authService = getAuthService();
+
+      // First refresh the token
+      const refreshResponse = await authService.refreshToken();
+      if (!refreshResponse.success) {
+        return rejectWithValue("Token refresh failed");
+      }
+
+      // Then get profile with new token
+      const profileResponse = await authService.getProfile();
+      if (profileResponse.success && profileResponse.data?.user) {
+        return profileResponse.data.user;
+      } else {
+        return rejectWithValue("Failed to fetch profile after token refresh");
+      }
+    } catch (error) {
+      return rejectWithValue("Failed to refresh token and get profile");
+    }
+  }
+);
+
+// Check auth status and get profile if authenticated
+export const checkAuthStatus = createAsyncThunk(
+  "auth/checkStatus",
+  async (_, { dispatch, rejectWithValue }) => {
+    try {
       const token = await AsyncStorage.getItem("access_token");
-      return { isAuthenticated: !!token };
+
+      if (token) {
+        try {
+          // Try to get profile with current token
+          const profileResult = await dispatch(getProfile()).unwrap();
+          return { isAuthenticated: true, user: profileResult };
+        } catch (profileError) {
+          // If profile fetch fails, try to refresh token
+          console.log("Profile fetch failed, attempting token refresh...");
+          try {
+            const refreshedProfile = await dispatch(
+              refreshTokenAndGetProfile()
+            ).unwrap();
+            return { isAuthenticated: true, user: refreshedProfile };
+          } catch (refreshError) {
+            // If refresh also fails, user needs to login again
+            console.log("Token refresh failed, clearing tokens...");
+            await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
+            return { isAuthenticated: false, user: null };
+          }
+        }
+      } else {
+        return { isAuthenticated: false, user: null };
+      }
     } catch (error) {
       return rejectWithValue("Failed to check authentication status");
     }
@@ -82,9 +152,34 @@ const authSlice = createSlice({
       })
       .addCase(checkAuthStatus.fulfilled, (state, action) => {
         state.isAuthenticated = action.payload.isAuthenticated;
+        state.user = action.payload.user;
         state.loading = false;
       })
       .addCase(checkAuthStatus.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload as string;
+      })
+      .addCase(getProfile.pending, (state) => {
+        state.loading = true;
+      })
+      .addCase(getProfile.fulfilled, (state, action) => {
+        state.user = action.payload;
+        state.loading = false;
+        state.error = null;
+      })
+      .addCase(getProfile.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload as string;
+      })
+      .addCase(refreshTokenAndGetProfile.pending, (state) => {
+        state.loading = true;
+      })
+      .addCase(refreshTokenAndGetProfile.fulfilled, (state, action) => {
+        state.user = action.payload;
+        state.loading = false;
+        state.error = null;
+      })
+      .addCase(refreshTokenAndGetProfile.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload as string;
       })

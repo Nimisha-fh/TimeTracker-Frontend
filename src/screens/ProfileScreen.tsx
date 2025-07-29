@@ -8,6 +8,7 @@ import {
   Alert,
   Image,
   Linking,
+  ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import CustomHeader from "@/components/CustomHeader";
@@ -29,7 +30,7 @@ const APP_VERSION = "v1.0.0";
 
 const ProfileScreen: React.FC = () => {
   const dispatch = useAppDispatch();
-  const { user } = useAppSelector((state) => state.auth);
+  const { user, loading } = useAppSelector((state) => state.auth);
 
   const handleLogout = async () => {
     Alert.alert("Logout", "Are you sure you want to logout?", [
@@ -57,6 +58,18 @@ const ProfileScreen: React.FC = () => {
     user?.first_name || user?.last_name
       ? `${user?.first_name || ""} ${user?.last_name || ""}`.trim()
       : user?.username;
+
+  // Show loading if profile data is being fetched
+  if (loading || !user) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: WHITE }}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={PRIMARY_ORANGE} />
+          <Text style={styles.loadingText}>Loading profile...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: WHITE }}>
@@ -278,6 +291,17 @@ const ProfileScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: WHITE,
+  },
+  loadingText: {
+    fontSize: moderateScale(16),
+    color: MEDIUM_GRAY,
+    marginTop: verticalScale(16),
+  },
   scrollContent: {
     paddingHorizontal: horizontalScale(16),
     paddingBottom: verticalScale(30),
