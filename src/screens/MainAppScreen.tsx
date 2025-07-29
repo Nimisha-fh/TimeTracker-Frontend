@@ -60,10 +60,11 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     "Quality Task": "quality_task",
   };
 
-  // Get work status and active activities on component mount
+  // Start with clean state - don't auto-fetch on mount
+  // This prevents state persistence issues
   useEffect(() => {
-    getWorkStatus();
-    getActiveActivities();
+    // Reset to clean state on mount
+    resetFrontendState();
   }, []);
 
   // Timer effect for work time
@@ -112,7 +113,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     };
   }, [activities]);
 
-  const getWorkStatus = async () => {
+  const getWorkStatus = async (forceRefresh = false) => {
     try {
       const workTimesService = getWorkTimesService();
       const response = await workTimesService.getWorkStatus();
@@ -120,17 +121,26 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       if (response.success && response.data) {
         const { is_working, work_completed, current_duration_seconds } =
           response.data;
-        setIsWorking(is_working);
-        setWorkTime(current_duration_seconds);
 
-        // If currently working, set the start time for accurate timer
-        if (is_working && response.data.start_work_time) {
-          setWorkStartTime(new Date(response.data.start_work_time));
+        // Only update state if explicitly requested or if work is actually active
+        if (forceRefresh || is_working) {
+          setIsWorking(is_working);
+          setWorkTime(current_duration_seconds);
+
+          // If currently working, set the start time for accurate timer
+          if (is_working && response.data.start_work_time) {
+            setWorkStartTime(new Date(response.data.start_work_time));
+          }
         }
 
         // If work is completed, show a message
         if (work_completed) {
           console.log("Work day already completed today");
+        }
+
+        // Log the response for debugging
+        if (forceRefresh) {
+          console.log("Force refresh work status:", response.data);
         }
       }
     } catch (error) {
@@ -184,10 +194,46 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     }
   };
 
+  // Helper function to check for active activities
+  const getActiveActivitiesList = () => {
+    return Object.entries(activities)
+      .filter(([_, act]) => act.isActive)
+      .map(([name, _]) => name);
+  };
+
+  // Function to reset all frontend state
+  const resetFrontendState = () => {
+    setIsWorking(false);
+    setWorkTime(0);
+    setWorkStartTime(null);
+    setActivities({
+      Walking: { isActive: false, time: 0, startTime: null },
+      Waiting: { isActive: false, time: 0, startTime: null },
+      Assembly: { isActive: false, time: 0, startTime: null },
+      "Quality Task": { isActive: false, time: 0, startTime: null },
+    });
+  };
+
   const handleWorkToggle = async () => {
     if (isLoading) return;
 
     if (isWorking) {
+      // Check if any activity is currently active
+      const activeActivities = getActiveActivitiesList();
+
+      if (activeActivities.length > 0) {
+        Alert.alert(
+          "Active Activities Found",
+          `You have ${activeActivities.length} active activity${
+            activeActivities.length > 1 ? "ies" : "y"
+          }: ${activeActivities.join(
+            ", "
+          )}\n\nPlease stop all activities before ending your work day.\n\nTap on each active activity button to stop it.`,
+          [{ text: "OK", style: "default" }]
+        );
+        return;
+      }
+
       // Stop work - show confirmation
       Alert.alert(
         "End Work Day",
@@ -207,21 +253,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         ]
       );
     } else {
-      // Check if work has been completed today
-      const workTimesService = getWorkTimesService();
-      try {
-        const statusResponse = await workTimesService.getWorkStatus();
-        if (statusResponse.success && statusResponse.data?.work_completed) {
-          Alert.alert(
-            "Work Day Completed",
-            "You have already completed your work day today. You cannot start work again after ending your work day.",
-            [{ text: "OK", style: "default" }]
-          );
-          return;
-        }
-      } catch (error) {
-        console.error("Error checking work status:", error);
-      }
+      // Start work directly without checking previous status
+      // This prevents state persistence issues
 
       // Start work - show confirmation with caution
       Alert.alert(
@@ -461,22 +494,62 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         <View style={styles.timerSection}>
           <Text style={styles.userNameText}>{displayName}</Text>
           <Text style={styles.timerText}>{formatTime(workTime)}</Text>
-          <TouchableOpacity
-            style={[
-              styles.workButton,
-              isWorking && styles.stopButton,
-              isLoading && styles.loadingButton,
-            ]}
-            onPress={handleWorkToggle}
-            disabled={isLoading}
-          >
+          <View style={styles.workButtonContainer}>
+            <TouchableOpacity
+              style={[
+                styles.workButton,
+                isWorking && styles.stopButton,
+                isLoading && styles.loadingButton,
+              ]}
+              onPress={handleWorkToggle}
+              disabled={isLoading}
+            >
+              <Icon
+                name={isWorking ? "pause" : "play"}
+                type="ionicon"
+                color={WHITE}
+                size={moderateScale(20)}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.refreshButton}
+              onPress={() => {
+                resetFrontendState();
+                getWorkStatus(true);
+                getActiveActivities();
+              }}
+              disabled={isLoading}
+            >
+              <Icon
+                name="refresh"
+                type="ionicon"
+                color={DARK_GRAY}
+                size={moderateScale(16)}
+              />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Active Activities Warning */}
+        {isWorking && getActiveActivitiesList().length > 0 && (
+          <View style={styles.activeActivitiesWarning}>
             <Icon
-              name={isWorking ? "pause" : "play"}
+              name="warning"
               type="ionicon"
-              color={WHITE}
-              size={moderateScale(20)}
+              color="#FF9500"
+              size={moderateScale(16)}
             />
-          </TouchableOpacity>
+            <Text style={styles.activeActivitiesWarningText}>
+              Stop all activities before ending work day
+            </Text>
+          </View>
+        )}
+
+        {/* State Info */}
+        <View style={styles.stateInfo}>
+          <Text style={styles.stateInfoText}>
+            💡 Tap refresh button to sync with backend
+          </Text>
         </View>
 
         {/* Activity Buttons Grid */}
@@ -882,6 +955,48 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
     color: DARK_GRAY,
     fontFamily: "monospace",
+    textAlign: "center",
+  },
+  activeActivitiesWarning: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFF3CD",
+    borderColor: "#FFEAA7",
+    borderWidth: 1,
+    borderRadius: moderateScale(8),
+    padding: verticalScale(12),
+    marginBottom: verticalScale(15),
+  },
+  activeActivitiesWarningText: {
+    fontSize: moderateScale(14),
+    fontWeight: "500",
+    color: "#856404",
+    marginLeft: horizontalScale(8),
+    flex: 1,
+  },
+  workButtonContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: horizontalScale(8),
+  },
+  refreshButton: {
+    width: moderateScale(32),
+    height: moderateScale(32),
+    borderRadius: moderateScale(16),
+    backgroundColor: LIGHT_GRAY,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  stateInfo: {
+    backgroundColor: LIGHT_GRAY,
+    borderRadius: moderateScale(8),
+    padding: verticalScale(8),
+    marginBottom: verticalScale(15),
+    alignItems: "center",
+  },
+  stateInfoText: {
+    fontSize: moderateScale(12),
+    color: MEDIUM_GRAY,
     textAlign: "center",
   },
 });
