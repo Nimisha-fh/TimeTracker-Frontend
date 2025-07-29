@@ -26,6 +26,12 @@ interface MainAppScreenProps {
   navigation: any;
 }
 
+interface ActivityState {
+  isActive: boolean;
+  time: number;
+  startTime: Date | null;
+}
+
 const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const { user } = useAppSelector((state) => state.auth);
   const [isWorking, setIsWorking] = useState(false);
@@ -33,12 +39,20 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const [workStartTime, setWorkStartTime] = useState<Date | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
+  // Activity states
+  const [activities, setActivities] = useState<Record<string, ActivityState>>({
+    Walking: { isActive: false, time: 0, startTime: null },
+    Waiting: { isActive: false, time: 0, startTime: null },
+    Assembly: { isActive: false, time: 0, startTime: null },
+    "Quality Task": { isActive: false, time: 0, startTime: null },
+  });
+
   // Get work status on component mount
   useEffect(() => {
     getWorkStatus();
   }, []);
 
-  // Timer effect
+  // Timer effect for work time
   useEffect(() => {
     let interval: NodeJS.Timeout;
 
@@ -54,6 +68,35 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
     };
   }, [isWorking]);
+
+  // Timer effect for active activities
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+
+    const hasActiveActivity = Object.values(activities).some(
+      (activity) => activity.isActive
+    );
+
+    if (hasActiveActivity) {
+      interval = setInterval(() => {
+        setActivities((prevActivities) => {
+          const updatedActivities = { ...prevActivities };
+          Object.keys(updatedActivities).forEach((activityName) => {
+            if (updatedActivities[activityName].isActive) {
+              updatedActivities[activityName].time += 1;
+            }
+          });
+          return updatedActivities;
+        });
+      }, 1000);
+    }
+
+    return () => {
+      if (interval) {
+        clearInterval(interval);
+      }
+    };
+  }, [activities]);
 
   const getWorkStatus = async () => {
     try {
@@ -180,6 +223,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         setWorkTime(0);
         setWorkStartTime(null);
 
+        // Reset all activities
+        setActivities({
+          Walking: { isActive: false, time: 0, startTime: null },
+          Waiting: { isActive: false, time: 0, startTime: null },
+          Assembly: { isActive: false, time: 0, startTime: null },
+          "Quality Task": { isActive: false, time: 0, startTime: null },
+        });
+
         // Show detailed completion message
         const today = new Date().toLocaleDateString();
         const startTime = new Date(start_work_time).toLocaleTimeString();
@@ -205,8 +256,66 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   };
 
   const handleActivityPress = (activity: string) => {
-    console.log(`Activity pressed: ${activity}`);
-    // Handle activity logging here
+    if (!isWorking) {
+      Alert.alert(
+        "Work Not Started",
+        "Please start your work day first to track activities."
+      );
+      return;
+    }
+
+    const currentActivity = activities[activity];
+
+    if (currentActivity.isActive) {
+      // Stop the activity
+      setActivities((prevActivities) => ({
+        ...prevActivities,
+        [activity]: {
+          ...prevActivities[activity],
+          isActive: false,
+          startTime: null,
+        },
+      }));
+
+      Alert.alert(
+        "Activity Stopped",
+        `${activity} activity has been stopped.\nDuration: ${formatTime(
+          currentActivity.time
+        )}`,
+        [{ text: "OK", style: "default" }]
+      );
+    } else {
+      // Check if any other activity is active
+      const hasActiveActivity = Object.values(activities).some(
+        (act) => act.isActive
+      );
+
+      if (hasActiveActivity) {
+        Alert.alert(
+          "Activity Already Active",
+          "Please stop the current activity before starting a new one.",
+          [{ text: "OK", style: "default" }]
+        );
+        return;
+      }
+
+      // Start the activity
+      setActivities((prevActivities) => ({
+        ...prevActivities,
+        [activity]: {
+          ...prevActivities[activity],
+          isActive: true,
+          time: 0,
+          startTime: new Date(),
+        },
+      }));
+
+      Alert.alert(
+        "Activity Started",
+        `${activity} activity has been started.`,
+        [{ text: "OK", style: "default" }]
+      );
+    }
   };
 
   const getDailyLogs = async () => {
@@ -262,6 +371,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               styles.activityButton,
               styles.walkingButton,
               !isWorking && styles.disabledButton,
+              activities.Walking.isActive && styles.activeActivityButton,
             ]}
             onPress={() => handleActivityPress("Walking")}
             disabled={!isWorking}
@@ -280,6 +390,16 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             >
               Walking
             </Text>
+            {activities.Walking.isActive && (
+              <View style={styles.activeIndicator}>
+                <Icon
+                  name="radio-button-on"
+                  type="ionicon"
+                  color={WHITE}
+                  size={moderateScale(12)}
+                />
+              </View>
+            )}
           </TouchableOpacity>
 
           {/* Waiting Button */}
@@ -288,6 +408,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               styles.activityButton,
               styles.waitingButton,
               !isWorking && styles.disabledButton,
+              activities.Waiting.isActive && styles.activeActivityButton,
             ]}
             onPress={() => handleActivityPress("Waiting")}
             disabled={!isWorking}
@@ -306,6 +427,16 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             >
               Waiting
             </Text>
+            {activities.Waiting.isActive && (
+              <View style={styles.activeIndicator}>
+                <Icon
+                  name="radio-button-on"
+                  type="ionicon"
+                  color={WHITE}
+                  size={moderateScale(12)}
+                />
+              </View>
+            )}
           </TouchableOpacity>
 
           {/* Assembly Button */}
@@ -314,6 +445,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               styles.activityButton,
               styles.assemblyButton,
               !isWorking && styles.disabledButton,
+              activities.Assembly.isActive && styles.activeActivityButton,
             ]}
             onPress={() => handleActivityPress("Assembly")}
             disabled={!isWorking}
@@ -332,6 +464,16 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             >
               Assembly
             </Text>
+            {activities.Assembly.isActive && (
+              <View style={styles.activeIndicator}>
+                <Icon
+                  name="radio-button-on"
+                  type="ionicon"
+                  color={WHITE}
+                  size={moderateScale(12)}
+                />
+              </View>
+            )}
           </TouchableOpacity>
 
           {/* Quality Task Button */}
@@ -340,6 +482,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               styles.activityButton,
               styles.qualityButton,
               !isWorking && styles.disabledButton,
+              activities["Quality Task"].isActive &&
+                styles.activeActivityButton,
             ]}
             onPress={() => handleActivityPress("Quality Task")}
             disabled={!isWorking}
@@ -358,8 +502,54 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             >
               Quality Task
             </Text>
+            {activities["Quality Task"].isActive && (
+              <View style={styles.activeIndicator}>
+                <Icon
+                  name="radio-button-on"
+                  type="ionicon"
+                  color={WHITE}
+                  size={moderateScale(12)}
+                />
+              </View>
+            )}
           </TouchableOpacity>
         </View>
+
+        {/* Activity Timer Display */}
+        {Object.values(activities).some((activity) => activity.isActive) && (
+          <View style={styles.activityTimerSection}>
+            <Text style={styles.activityTimerTitle}>Active Activity Timer</Text>
+            {Object.entries(activities).map(
+              ([activityName, activity]) =>
+                activity.isActive && (
+                  <View
+                    key={activityName}
+                    style={styles.activityTimerContainer}
+                  >
+                    <View style={styles.activityTimerHeader}>
+                      <Text style={styles.activityTimerName}>
+                        {activityName}
+                      </Text>
+                      <TouchableOpacity
+                        style={styles.stopActivityButton}
+                        onPress={() => handleActivityPress(activityName)}
+                      >
+                        <Icon
+                          name="stop"
+                          type="ionicon"
+                          color={WHITE}
+                          size={moderateScale(16)}
+                        />
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={styles.activityTimerText}>
+                      {formatTime(activity.time)}
+                    </Text>
+                  </View>
+                )
+            )}
+          </View>
+        )}
 
         {/* Activity History Section */}
         <View style={styles.historySection}>
@@ -511,6 +701,62 @@ const styles = StyleSheet.create({
   },
   disabledButtonText: {
     color: MEDIUM_GRAY,
+  },
+  activeActivityButton: {
+    borderWidth: 3,
+    borderColor: WHITE,
+    elevation: 5,
+    shadowOpacity: 0.3,
+    shadowRadius: 5,
+  },
+  activeIndicator: {
+    position: "absolute",
+    top: verticalScale(8),
+    right: horizontalScale(8),
+  },
+  activityTimerSection: {
+    backgroundColor: LIGHT_GRAY,
+    borderRadius: moderateScale(12),
+    padding: verticalScale(15),
+    marginBottom: verticalScale(20),
+  },
+  activityTimerTitle: {
+    fontSize: moderateScale(16),
+    fontWeight: "600",
+    color: DARK_GRAY,
+    marginBottom: verticalScale(10),
+  },
+  activityTimerContainer: {
+    backgroundColor: WHITE,
+    borderRadius: moderateScale(8),
+    padding: verticalScale(12),
+    marginBottom: verticalScale(8),
+  },
+  activityTimerHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: verticalScale(8),
+  },
+  activityTimerName: {
+    fontSize: moderateScale(14),
+    fontWeight: "600",
+    color: DARK_GRAY,
+  },
+  stopActivityButton: {
+    backgroundColor: "#FF3B30",
+    width: moderateScale(28),
+    height: moderateScale(28),
+    borderRadius: moderateScale(14),
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  activityTimerText: {
+    fontSize: moderateScale(18),
+    fontWeight: "bold",
+    color: DARK_GRAY,
+    fontFamily: "monospace",
+    textAlign: "center",
   },
 });
 
