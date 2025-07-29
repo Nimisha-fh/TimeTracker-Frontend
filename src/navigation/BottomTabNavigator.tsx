@@ -27,14 +27,14 @@ const BottomTabNavigator: React.FC = () => {
         tabBarIcon: ({ focused, color, size }) => {
           let iconName: string;
 
-          if (route.name === "Home") {
-            iconName = focused ? "home" : "home-outline";
+          if (route.name === "Activity") {
+            iconName = focused ? "list" : "list-outline";
           } else if (route.name === "Tracking") {
             iconName = focused ? "timer" : "timer-outline";
-          } else if (route.name === "History") {
-            iconName = focused ? "list" : "list-outline";
-          } else if (route.name === "Profile") {
-            iconName = focused ? "person" : "person-outline";
+          } else if (route.name === "Analytics") {
+            iconName = focused ? "bar-chart" : "bar-chart-outline";
+          } else if (route.name === "Settings") {
+            iconName = focused ? "settings" : "settings-outline";
           } else {
             iconName = "help-outline";
           }
@@ -63,31 +63,31 @@ const BottomTabNavigator: React.FC = () => {
       })}
     >
       <Tab.Screen
-        name="Home"
+        name="Activity"
         component={MainAppScreen}
         options={{
-          title: "Dashboard",
+          title: "Activity",
         }}
       />
       <Tab.Screen
         name="Tracking"
         component={TrackingScreen}
         options={{
-          title: "Time Tracking",
+          title: "Tracking",
         }}
       />
       <Tab.Screen
-        name="History"
+        name="Analytics"
         component={HistoryScreen}
         options={{
-          title: "History",
+          title: "Analytics",
         }}
       />
       <Tab.Screen
-        name="Profile"
+        name="Settings"
         component={ProfileScreen}
         options={{
-          title: "Profile",
+          title: "Settings",
           headerShown: false,
         }}
       />

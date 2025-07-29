@@ -8,12 +8,13 @@ import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
 const HistoryScreen: React.FC = () => {
   return (
     <SafeAreaView style={{ flex: 1 }}>
-      <CustomHeader />
+      <CustomHeader title="Analytics" />
       <View style={styles.content}>
-        <Text style={styles.title}>History</Text>
-        <Text style={styles.subtitle}>View your tracking history</Text>
+        <Text style={styles.title}>Analytics</Text>
+        <Text style={styles.subtitle}>View your analytics and reports</Text>
         <Text style={styles.description}>
-          This screen will display your time tracking history and reports.
+          This screen will display your analytics, charts, and performance
+          reports.
         </Text>
       </View>
     </SafeAreaView>

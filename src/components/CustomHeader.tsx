@@ -4,7 +4,11 @@ import { View, Image, StyleSheet } from "react-native";
 import { WHITE } from "@/constants/colors";
 import { horizontalScale, verticalScale } from "@scaleUtils";
 
-const CustomHeader: React.FC = () => (
+interface CustomHeaderProps {
+  title?: string;
+}
+
+const CustomHeader: React.FC<CustomHeaderProps> = ({ title }) => (
   <View style={styles.container}>
     <Image
       source={require("@/assets/images/appLogo.png")}

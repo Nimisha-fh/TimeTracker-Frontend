@@ -14,7 +14,7 @@ import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
 const TrackingScreen: React.FC = () => {
   return (
     <SafeAreaView style={{ flex: 1 }}>
-      <CustomHeader />
+      <CustomHeader title="Tracking" />
       <View style={styles.content}>
         <Text style={styles.title}>Time Tracking</Text>
         <Text style={styles.subtitle}>Track your time here</Text>

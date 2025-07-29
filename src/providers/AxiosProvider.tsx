@@ -10,8 +10,12 @@ import { useDispatch } from "react-redux";
 import { initializeAuthService } from "@/services/Auth";
 import { logout } from "@/store/slices/authSlice";
 import { useAppDispatch } from "@/store/hooks";
+import { Platform } from "react-native";
 
-const API_BASE_URL = "http://192.168.0.65:5001";
+const API_BASE_URL =
+  Platform.OS === "android"
+    ? "http://192.168.0.65:5001"
+    : "http://192.168.0.65:5001";
 
 interface AxiosContextType {
   axiosInstance: AxiosInstance;

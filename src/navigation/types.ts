@@ -18,8 +18,8 @@ export type MainStackParamList = {
 };
 
 export type BottomTabParamList = {
-  Home: undefined;
+  Activity: undefined;
   Tracking: undefined;
-  History: undefined;
-  Profile: undefined;
+  Analytics: undefined;
+  Settings: undefined;
 };

@@ -1,14 +1,14 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Image,
+  Alert,
 } from "react-native";
-import { Button, Card } from "@rneui/themed";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Icon } from "@rneui/themed";
 import CustomHeader from "@/components/CustomHeader";
 import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
 import {
@@ -27,75 +27,229 @@ interface MainAppScreenProps {
 
 const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const { user } = useAppSelector((state) => state.auth);
+  const [isWorking, setIsWorking] = useState(false);
+  const [workTime, setWorkTime] = useState(0);
+  const [workStartTime, setWorkStartTime] = useState<Date | null>(null);
+
+  // Timer effect
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+
+    if (isWorking) {
+      interval = setInterval(() => {
+        setWorkTime((prev) => prev + 1);
+      }, 1000);
+    }
+
+    return () => {
+      if (interval) {
+        clearInterval(interval);
+      }
+    };
+  }, [isWorking]);
+
+  const handleWorkToggle = () => {
+    if (isWorking) {
+      // Stop work - show confirmation
+      Alert.alert(
+        "End Work Day",
+        "Are you sure you want to end your work day?",
+        [
+          {
+            text: "Cancel",
+            style: "cancel",
+          },
+          {
+            text: "End Work",
+            style: "destructive",
+            onPress: () => {
+              setIsWorking(false);
+              setWorkTime(0);
+              setWorkStartTime(null);
+            },
+          },
+        ]
+      );
+    } else {
+      // Start work - show confirmation with caution
+      Alert.alert(
+        "Start Work Day",
+        "Are you sure you want to start your work day?\n\n⚠️ Caution: Your activities will be monitored and logged. Please ensure you have proper authorization.",
+        [
+          {
+            text: "Cancel",
+            style: "cancel",
+          },
+          {
+            text: "Start Work",
+            style: "default",
+            onPress: () => {
+              setIsWorking(true);
+              setWorkStartTime(new Date());
+            },
+          },
+        ]
+      );
+    }
+  };
+
+  const handleActivityPress = (activity: string) => {
+    console.log(`Activity pressed: ${activity}`);
+    // Handle activity logging here
+  };
+
+  const formatTime = (seconds: number) => {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const secs = seconds % 60;
+    return `${hours.toString().padStart(2, "0")}:${minutes
+      .toString()
+      .padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+  };
+
+  const displayName =
+    user?.first_name || user?.last_name
+      ? `${user?.first_name || ""} ${user?.last_name || ""}`.trim()
+      : user?.username || "User";
 
   return (
-    <SafeAreaView style={{ flex: 1 }}>
+    <SafeAreaView style={styles.container}>
       <CustomHeader />
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.welcomeSection}>
-            <Image
-              source={require("@assets/images/appLogo.png")}
-              style={styles.headerAnimation}
-              resizeMode="contain"
+        {/* Timer Section */}
+        <View style={styles.timerSection}>
+          <Text style={styles.userNameText}>{displayName}</Text>
+          <Text style={styles.timerText}>{formatTime(workTime)}</Text>
+          <TouchableOpacity
+            style={[styles.workButton, isWorking && styles.stopButton]}
+            onPress={handleWorkToggle}
+          >
+            <Icon
+              name={isWorking ? "pause" : "play"}
+              type="ionicon"
+              color={WHITE}
+              size={moderateScale(20)}
             />
-            <View style={styles.welcomeText}>
-              <Text style={styles.welcomeTitle}>Welcome back!</Text>
-              <Text style={styles.welcomeSubtitle}>
-                {user?.username || "User"}
-              </Text>
-            </View>
-          </View>
+          </TouchableOpacity>
         </View>
 
-        {/* User Info Card */}
-        <Card containerStyle={styles.userCard}>
-          <Card.Title style={styles.cardTitle}>Profile Information</Card.Title>
-          <View style={styles.userInfo}>
-            <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Username:</Text>
-              <Text style={styles.infoValue}>{user?.username}</Text>
-            </View>
-            <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Email:</Text>
-              <Text style={styles.infoValue}>{user?.email}</Text>
-            </View>
-            <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Role:</Text>
-              <Text style={styles.infoValue}>{user?.role}</Text>
-            </View>
-            <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Status:</Text>
-              <Text
-                style={[
-                  styles.infoValue,
-                  {
-                    color: user?.is_active ? PRIMARY_ORANGE : MEDIUM_GRAY,
-                  },
-                ]}
-              >
-                {user?.is_active ? "Active" : "Inactive"}
-              </Text>
-            </View>
-          </View>
-        </Card>
+        {/* Activity Buttons Grid */}
+        <View style={styles.activityGrid}>
+          {/* Walking Button */}
+          <TouchableOpacity
+            style={[
+              styles.activityButton,
+              styles.walkingButton,
+              !isWorking && styles.disabledButton,
+            ]}
+            onPress={() => handleActivityPress("Walking")}
+            disabled={!isWorking}
+          >
+            <Icon
+              name="pulse"
+              type="ionicon"
+              color={isWorking ? WHITE : MEDIUM_GRAY}
+              size={moderateScale(24)}
+            />
+            <Text
+              style={[
+                styles.activityButtonText,
+                !isWorking && styles.disabledButtonText,
+              ]}
+            >
+              Walking
+            </Text>
+          </TouchableOpacity>
 
-        {/* Quick Actions */}
-        <Card containerStyle={styles.actionsCard}>
-          <Card.Title style={styles.cardTitle}>Quick Actions</Card.Title>
-          <View style={styles.actionsContainer}>
-            <TouchableOpacity style={styles.actionButton}>
-              <Text style={styles.actionButtonText}>Start Tracking</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.actionButton}>
-              <Text style={styles.actionButtonText}>View History</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.actionButton}>
-              <Text style={styles.actionButtonText}>Settings</Text>
-            </TouchableOpacity>
+          {/* Waiting Button */}
+          <TouchableOpacity
+            style={[
+              styles.activityButton,
+              styles.waitingButton,
+              !isWorking && styles.disabledButton,
+            ]}
+            onPress={() => handleActivityPress("Waiting")}
+            disabled={!isWorking}
+          >
+            <Icon
+              name="time"
+              type="ionicon"
+              color={isWorking ? WHITE : MEDIUM_GRAY}
+              size={moderateScale(24)}
+            />
+            <Text
+              style={[
+                styles.activityButtonText,
+                !isWorking && styles.disabledButtonText,
+              ]}
+            >
+              Waiting
+            </Text>
+          </TouchableOpacity>
+
+          {/* Assembly Button */}
+          <TouchableOpacity
+            style={[
+              styles.activityButton,
+              styles.assemblyButton,
+              !isWorking && styles.disabledButton,
+            ]}
+            onPress={() => handleActivityPress("Assembly")}
+            disabled={!isWorking}
+          >
+            <Icon
+              name="cube"
+              type="ionicon"
+              color={isWorking ? WHITE : MEDIUM_GRAY}
+              size={moderateScale(24)}
+            />
+            <Text
+              style={[
+                styles.activityButtonText,
+                !isWorking && styles.disabledButtonText,
+              ]}
+            >
+              Assembly
+            </Text>
+          </TouchableOpacity>
+
+          {/* Quality Task Button */}
+          <TouchableOpacity
+            style={[
+              styles.activityButton,
+              styles.qualityButton,
+              !isWorking && styles.disabledButton,
+            ]}
+            onPress={() => handleActivityPress("Quality Task")}
+            disabled={!isWorking}
+          >
+            <Icon
+              name="warning"
+              type="ionicon"
+              color={isWorking ? WHITE : MEDIUM_GRAY}
+              size={moderateScale(24)}
+            />
+            <Text
+              style={[
+                styles.activityButtonText,
+                !isWorking && styles.disabledButtonText,
+              ]}
+            >
+              Quality Task
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Activity History Section */}
+        <View style={styles.historySection}>
+          <View style={styles.historyHeader}>
+            <Text style={styles.historyTitle}>Activity History</Text>
+            <Text style={styles.syncStatus}>Never synced</Text>
           </View>
-        </Card>
+          <View style={styles.noHistoryContainer}>
+            <Text style={styles.noHistoryText}>No activity history yet</Text>
+          </View>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -104,130 +258,119 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: LIGHT_GRAY,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  loadingAnimation: {
-    width: horizontalScale(100),
-    height: verticalScale(100),
-  },
-  loadingText: {
-    fontSize: moderateScale(16),
-    color: MEDIUM_GRAY,
-    marginTop: verticalScale(20),
+    backgroundColor: WHITE,
   },
   scrollContent: {
     paddingHorizontal: horizontalScale(20),
+    paddingTop: verticalScale(20),
     paddingBottom: verticalScale(30),
   },
-  header: {
-    marginTop: verticalScale(20),
-    marginBottom: verticalScale(20),
-  },
-  welcomeSection: {
+  timerSection: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: LIGHT_GRAY,
+    borderRadius: moderateScale(12),
+    padding: verticalScale(15),
+    marginBottom: verticalScale(20),
   },
-  headerAnimation: {
-    width: horizontalScale(80),
-    height: verticalScale(80),
-  },
-  welcomeText: {
-    marginLeft: horizontalScale(15),
+  userNameText: {
+    fontSize: moderateScale(16),
+    fontWeight: "600",
+    color: DARK_GRAY,
     flex: 1,
   },
-  welcomeTitle: {
-    fontSize: moderateScale(24),
+  timerText: {
+    fontSize: moderateScale(20),
     fontWeight: "bold",
     color: DARK_GRAY,
+    fontFamily: "monospace",
+    flex: 1,
+    textAlign: "center",
   },
-  welcomeSubtitle: {
-    fontSize: moderateScale(16),
-    color: MEDIUM_GRAY,
-    marginTop: verticalScale(5),
-  },
-  userCard: {
-    borderRadius: moderateScale(12),
-    marginBottom: verticalScale(20),
-    elevation: 3,
-    shadowColor: BLACK,
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-  },
-  cardTitle: {
-    fontSize: moderateScale(18),
-    fontWeight: "600",
-    color: DARK_GRAY,
-  },
-  userInfo: {
-    marginTop: verticalScale(10),
-  },
-  infoRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: verticalScale(8),
-    borderBottomWidth: 1,
-    borderBottomColor: LIGHT_GRAY,
-  },
-  infoLabel: {
-    fontSize: moderateScale(14),
-    color: MEDIUM_GRAY,
-    fontWeight: "500",
-  },
-  infoValue: {
-    fontSize: moderateScale(14),
-    color: DARK_GRAY,
-    fontWeight: "600",
-  },
-  actionsCard: {
-    borderRadius: moderateScale(12),
-    marginBottom: verticalScale(20),
-    elevation: 3,
-    shadowColor: BLACK,
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-  },
-  actionsContainer: {
-    marginTop: verticalScale(10),
-  },
-  actionButton: {
+  workButton: {
     backgroundColor: PRIMARY_ORANGE,
-    paddingVertical: verticalScale(12),
-    paddingHorizontal: horizontalScale(20),
-    borderRadius: moderateScale(8),
-    marginBottom: verticalScale(10),
+    width: moderateScale(44),
+    height: moderateScale(44),
+    borderRadius: moderateScale(22),
+    justifyContent: "center",
     alignItems: "center",
   },
-  actionButtonText: {
+  stopButton: {
+    backgroundColor: "#FF3B30",
+  },
+  activityGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    marginBottom: verticalScale(30),
+  },
+  activityButton: {
+    width: horizontalScale(150),
+    height: verticalScale(120),
+    borderRadius: moderateScale(12),
+    justifyContent: "center",
+    alignItems: "center",
+    marginBottom: verticalScale(15),
+    elevation: 3,
+    shadowColor: BLACK,
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.1,
+    shadowRadius: 3.84,
+  },
+  walkingButton: {
+    backgroundColor: "#007AFF", // Blue
+  },
+  waitingButton: {
+    backgroundColor: "#FFCC00", // Yellow
+  },
+  assemblyButton: {
+    backgroundColor: "#34C759", // Green
+  },
+  qualityButton: {
+    backgroundColor: "#FF2D92", // Pink/Magenta
+  },
+  activityButtonText: {
     color: WHITE,
     fontSize: moderateScale(14),
     fontWeight: "600",
+    marginTop: verticalScale(8),
+    textAlign: "center",
   },
-  logoutButtonContainer: {
-    marginTop: verticalScale(20),
+  historySection: {
+    marginTop: verticalScale(10),
   },
-  logoutButton: {
-    backgroundColor: MEDIUM_GRAY,
-    borderRadius: moderateScale(12),
-    paddingVertical: verticalScale(15),
+  historyHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: verticalScale(15),
   },
-  logoutButtonText: {
+  historyTitle: {
     fontSize: moderateScale(16),
     fontWeight: "600",
     color: DARK_GRAY,
+  },
+  syncStatus: {
+    fontSize: moderateScale(12),
+    color: MEDIUM_GRAY,
+  },
+  noHistoryContainer: {
+    alignItems: "center",
+    paddingVertical: verticalScale(40),
+  },
+  noHistoryText: {
+    fontSize: moderateScale(14),
+    color: MEDIUM_GRAY,
+  },
+  disabledButton: {
+    opacity: 0.5,
+  },
+  disabledButtonText: {
+    color: MEDIUM_GRAY,
   },
 });
 
