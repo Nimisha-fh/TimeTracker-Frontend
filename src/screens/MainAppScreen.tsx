@@ -67,14 +67,10 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     const initializeApp = async () => {
       try {
         setIsInitializing(true);
-        console.log("=== APP INITIALIZATION ===");
-        console.log("Fetching fresh data from database...");
 
         // Fetch current work status and active activities from database
         await getWorkStatus(true);
         await getActiveActivities();
-
-        console.log("=== INITIALIZATION COMPLETE ===");
       } catch (error) {
         console.error("Error initializing app:", error);
       } finally {
@@ -188,21 +184,6 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
                 (localCurrentTime.getTime() - localStartTime.getTime()) / 1000
               );
 
-              console.log("=== SENIOR TIMER CALCULATION ===");
-              console.log(
-                "Server Start Time (UTC):",
-                serverStartTime.toISOString()
-              );
-              console.log("Local Start Time:", localStartTime.toLocaleString());
-              console.log(
-                "Local Current Time:",
-                localCurrentTime.toLocaleString()
-              );
-              console.log("Timezone Offset (ms):", timezoneOffset);
-              console.log("Elapsed Seconds:", elapsedSeconds);
-              console.log("Elapsed Hours:", (elapsedSeconds / 3600).toFixed(2));
-              console.log("=================================");
-
               // Set the calculated elapsed time
               setWorkStartTime(localStartTime);
               setWorkTime(Math.max(0, elapsedSeconds));
@@ -222,18 +203,12 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 
         // If work is completed, show a message
         if (work_completed) {
-          console.log("Work day already completed today");
+          // Work day already completed today
         }
 
         // Log the response for debugging
         if (forceRefresh) {
-          console.log("=== DATABASE WORK STATUS ===");
-          console.log("Response:", response.data);
-          console.log("Is Working:", is_working);
-          console.log("Start Time:", response.data.start_work_time);
-          console.log("Current Duration:", current_duration_seconds);
-          console.log("Work Completed:", work_completed);
-          console.log("===========================");
+          // Database work status logging removed for production
         }
       }
     } catch (error) {
@@ -245,14 +220,6 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     try {
       setIsSyncingActivities(true);
       const response = await activityLogsService.getActiveActivities();
-
-      console.log("=== DATABASE ACTIVITIES ===");
-      console.log("Active Activities Response:", response);
-      console.log(
-        "Active Activities Count:",
-        response.active_activities?.length || 0
-      );
-      console.log("===========================");
 
       if (response.active_activities && response.active_activities.length > 0) {
         // Update local activity states based on backend data
@@ -294,15 +261,6 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               (localCurrentTime.getTime() - localStartTime.getTime()) / 1000
             );
 
-            console.log(`=== ACTIVITY TIMER: ${activityName} ===`);
-            console.log(
-              "Server Start Time (UTC):",
-              serverStartTime.toISOString()
-            );
-            console.log("Local Start Time:", localStartTime.toLocaleString());
-            console.log("Elapsed Seconds:", elapsedSeconds);
-            console.log("=====================================");
-
             updatedActivities[activityName] = {
               ...updatedActivities[activityName],
               isActive: true,
@@ -315,9 +273,6 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         setActivities(updatedActivities);
       } else {
         // If no active activities in database, reset all activities
-        console.log(
-          "No active activities found in database, resetting to clean state"
-        );
         setActivities({
           Walking: { isActive: false, time: 0, startTime: null },
           Waiting: { isActive: false, time: 0, startTime: null },
@@ -406,10 +361,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     try {
       setIsLoading(true);
       const workTimesService = getWorkTimesService();
-      console.log("Starting work - calling daily logs API...");
       const response = await workTimesService.startWork();
-
-      console.log("Start work response:", response);
 
       if (response.success && response.data) {
         const { start_work_time, work_date } = response.data;
@@ -419,11 +371,6 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         // Set start time to current time for fresh start
         const currentStartTime = new Date();
         setWorkStartTime(currentStartTime);
-
-        console.log("Daily log created successfully:", {
-          start_work_time,
-          work_date,
-        });
 
         // Show success message with daily log information
         const today = new Date().toLocaleDateString();

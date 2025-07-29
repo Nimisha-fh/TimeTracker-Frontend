@@ -68,50 +68,27 @@ const AnalyticsScreen: React.FC = () => {
     try {
       setIsLoadingActivities(true);
 
-      console.log("=== FETCHING ACTIVITIES FOR WORK LOG ===");
-      console.log("Work Log ID:", workLog.id);
-      console.log("Work Date:", workLog.work_date);
-      console.log("=========================================");
-
       // Try to get activities by daily work log ID first
       try {
         const response = await activityLogsService.getActivitiesByDailyWorkLog(
           workLog.id
         );
 
-        console.log("=== ACTIVITIES BY WORK LOG RESPONSE ===");
-        console.log("Full Response:", JSON.stringify(response, null, 2));
-        console.log("Activities Count:", response.activities?.length || 0);
-        console.log("Activities:", response.activities);
-        console.log("Summary:", response.summary);
-        console.log("=======================================");
-
         if (response.activities && response.activities.length > 0) {
           setSelectedDayActivities(response.activities);
           return;
         }
       } catch (error) {
-        console.log("No activities found by work log ID, trying by date...");
+        // No activities found by work log ID, trying by date...
       }
 
       // Fallback to date-based search
       const dateObj = new Date(workLog.work_date);
       const formattedDate = dateObj.toISOString().split("T")[0];
 
-      console.log("=== FETCHING ACTIVITIES BY DATE (FALLBACK) ===");
-      console.log("Formatted Date:", formattedDate);
-      console.log("==============================================");
-
       const response = await activityLogsService.getActivitiesByDate(
         formattedDate
       );
-
-      console.log("=== ACTIVITIES BY DATE RESPONSE ===");
-      console.log("Full Response:", JSON.stringify(response, null, 2));
-      console.log("Activities Count:", response.activities?.length || 0);
-      console.log("Activities:", response.activities);
-      console.log("Summary:", response.summary);
-      console.log("===================================");
 
       if (response.activities && response.activities.length > 0) {
         setSelectedDayActivities(response.activities);
@@ -229,12 +206,6 @@ const AnalyticsScreen: React.FC = () => {
   };
 
   const handleDayPress = async (log: DailyWorkLog) => {
-    console.log("=== HANDLE DAY PRESS ===");
-    console.log("Selected Log:", log);
-    console.log("Work Date:", log.work_date);
-    console.log("Work Date Type:", typeof log.work_date);
-    console.log("=========================");
-
     setSelectedDay(log);
     await fetchDayActivities(log);
     setShowActivityModal(true);
