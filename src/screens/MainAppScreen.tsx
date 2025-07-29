@@ -40,6 +40,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const [workStartTime, setWorkStartTime] = useState<Date | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isSyncingActivities, setIsSyncingActivities] = useState(false);
+  const [isInitializing, setIsInitializing] = useState(true);
+  const [isFreshStart, setIsFreshStart] = useState(false);
 
   // Activity logs service
   const activityLogsService = useActivityLogsService();
@@ -60,18 +62,55 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     "Quality Task": "quality_task",
   };
 
-  // Start with clean state - don't auto-fetch on mount
-  // This prevents state persistence issues
+  // Check database on app launch to continue work from where it left off
   useEffect(() => {
-    // Reset to clean state on mount
-    resetFrontendState();
+    const initializeApp = async () => {
+      try {
+        setIsInitializing(true);
+        console.log("=== APP INITIALIZATION ===");
+        console.log("Fetching fresh data from database...");
+
+        // Fetch current work status and active activities from database
+        await getWorkStatus(true);
+        await getActiveActivities();
+
+        console.log("=== INITIALIZATION COMPLETE ===");
+      } catch (error) {
+        console.error("Error initializing app:", error);
+      } finally {
+        setIsInitializing(false);
+      }
+    };
+
+    initializeApp();
   }, []);
 
-  // Timer effect for work time
+  // Timer effect for work time - continues from start time
   useEffect(() => {
     let interval: NodeJS.Timeout;
 
-    if (isWorking) {
+    if (isWorking && workStartTime) {
+      // For fresh starts, start from 0
+      if (isFreshStart || workTime === 0) {
+        // Start timer from 0 for fresh work sessions
+        interval = setInterval(() => {
+          setWorkTime((prev) => prev + 1);
+        }, 1000);
+      } else {
+        // For resumed work, calculate elapsed time from start time
+        const now = new Date();
+        const elapsedSeconds = Math.floor(
+          (now.getTime() - workStartTime.getTime()) / 1000
+        );
+        setWorkTime(Math.max(0, elapsedSeconds));
+
+        // Start timer to continue counting
+        interval = setInterval(() => {
+          setWorkTime((prev) => prev + 1);
+        }, 1000);
+      }
+    } else if (isWorking && !workStartTime) {
+      // Fallback: just increment from current value
       interval = setInterval(() => {
         setWorkTime((prev) => prev + 1);
       }, 1000);
@@ -82,9 +121,9 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         clearInterval(interval);
       }
     };
-  }, [isWorking]);
+  }, [isWorking, workStartTime, workTime]);
 
-  // Timer effect for active activities
+  // Timer effect for active activities - continues from start time
   useEffect(() => {
     let interval: NodeJS.Timeout;
 
@@ -93,6 +132,27 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     );
 
     if (hasActiveActivity) {
+      // Calculate initial elapsed time for each active activity
+      const now = new Date();
+      setActivities((prevActivities) => {
+        const updatedActivities = { ...prevActivities };
+        Object.keys(updatedActivities).forEach((activityName) => {
+          if (
+            updatedActivities[activityName].isActive &&
+            updatedActivities[activityName].startTime
+          ) {
+            const elapsedSeconds = Math.floor(
+              (now.getTime() -
+                updatedActivities[activityName].startTime!.getTime()) /
+                1000
+            );
+            updatedActivities[activityName].time = Math.max(0, elapsedSeconds);
+          }
+        });
+        return updatedActivities;
+      });
+
+      // Start timer to continue counting
       interval = setInterval(() => {
         setActivities((prevActivities) => {
           const updatedActivities = { ...prevActivities };
@@ -122,14 +182,61 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         const { is_working, work_completed, current_duration_seconds } =
           response.data;
 
-        // Only update state if explicitly requested or if work is actually active
+        // Always update state on app launch (forceRefresh) or if work is active
         if (forceRefresh || is_working) {
-          setIsWorking(is_working);
-          setWorkTime(current_duration_seconds);
+          // Only set work as active if we have valid data from database
+          if (forceRefresh) {
+            // On app launch, only set as working if database confirms it
+            setIsWorking(is_working);
 
-          // If currently working, set the start time for accurate timer
-          if (is_working && response.data.start_work_time) {
-            setWorkStartTime(new Date(response.data.start_work_time));
+            if (is_working && response.data.start_work_time) {
+              // Senior React Native approach: Handle timezone conversion properly
+              const serverStartTime = new Date(response.data.start_work_time);
+              const localCurrentTime = new Date();
+
+              // Get timezone offset to convert server time to local time
+              const timezoneOffset =
+                localCurrentTime.getTimezoneOffset() * 60000; // Convert to milliseconds
+
+              // Convert server time to local time
+              const localStartTime = new Date(
+                serverStartTime.getTime() - timezoneOffset
+              );
+
+              // Calculate elapsed time using local times
+              const elapsedSeconds = Math.floor(
+                (localCurrentTime.getTime() - localStartTime.getTime()) / 1000
+              );
+
+              console.log("=== SENIOR TIMER CALCULATION ===");
+              console.log(
+                "Server Start Time (UTC):",
+                serverStartTime.toISOString()
+              );
+              console.log("Local Start Time:", localStartTime.toLocaleString());
+              console.log(
+                "Local Current Time:",
+                localCurrentTime.toLocaleString()
+              );
+              console.log("Timezone Offset (ms):", timezoneOffset);
+              console.log("Elapsed Seconds:", elapsedSeconds);
+              console.log("Elapsed Hours:", (elapsedSeconds / 3600).toFixed(2));
+              console.log("=================================");
+
+              // Set the calculated elapsed time
+              setWorkStartTime(localStartTime);
+              setWorkTime(Math.max(0, elapsedSeconds));
+            } else {
+              // If no active work in database, reset to clean state
+              setIsWorking(false);
+              setWorkStartTime(null);
+              setWorkTime(0);
+              setIsFreshStart(false);
+            }
+          } else {
+            // For non-force refresh, update normally
+            setIsWorking(is_working);
+            setWorkTime(current_duration_seconds);
           }
         }
 
@@ -140,7 +247,13 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 
         // Log the response for debugging
         if (forceRefresh) {
-          console.log("Force refresh work status:", response.data);
+          console.log("=== DATABASE WORK STATUS ===");
+          console.log("Response:", response.data);
+          console.log("Is Working:", is_working);
+          console.log("Start Time:", response.data.start_work_time);
+          console.log("Current Duration:", current_duration_seconds);
+          console.log("Work Completed:", work_completed);
+          console.log("===========================");
         }
       }
     } catch (error) {
@@ -153,7 +266,15 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       setIsSyncingActivities(true);
       const response = await activityLogsService.getActiveActivities();
 
-      if (response.active_activities) {
+      console.log("=== DATABASE ACTIVITIES ===");
+      console.log("Active Activities Response:", response);
+      console.log(
+        "Active Activities Count:",
+        response.active_activities?.length || 0
+      );
+      console.log("===========================");
+
+      if (response.active_activities && response.active_activities.length > 0) {
         // Update local activity states based on backend data
         const updatedActivities = { ...activities };
 
@@ -167,7 +288,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           };
         });
 
-        // Set active activities from backend
+        // Set active activities from backend with proper timezone handling
         response.active_activities.forEach((activeActivity) => {
           const activityName = Object.keys(activityTypeMapping).find(
             (key) =>
@@ -176,16 +297,53 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           );
 
           if (activityName) {
+            // Senior approach: Handle timezone conversion for activities too
+            const serverStartTime = new Date(activeActivity.start_time);
+            const localCurrentTime = new Date();
+
+            // Get timezone offset
+            const timezoneOffset = localCurrentTime.getTimezoneOffset() * 60000;
+
+            // Convert server time to local time
+            const localStartTime = new Date(
+              serverStartTime.getTime() - timezoneOffset
+            );
+
+            // Calculate elapsed time using local times
+            const elapsedSeconds = Math.floor(
+              (localCurrentTime.getTime() - localStartTime.getTime()) / 1000
+            );
+
+            console.log(`=== ACTIVITY TIMER: ${activityName} ===`);
+            console.log(
+              "Server Start Time (UTC):",
+              serverStartTime.toISOString()
+            );
+            console.log("Local Start Time:", localStartTime.toLocaleString());
+            console.log("Elapsed Seconds:", elapsedSeconds);
+            console.log("=====================================");
+
             updatedActivities[activityName] = {
               ...updatedActivities[activityName],
               isActive: true,
-              time: 0, // Will be calculated by timer
-              startTime: new Date(activeActivity.start_time),
+              time: Math.max(0, elapsedSeconds), // Calculate elapsed time
+              startTime: localStartTime,
             };
           }
         });
 
         setActivities(updatedActivities);
+      } else {
+        // If no active activities in database, reset all activities
+        console.log(
+          "No active activities found in database, resetting to clean state"
+        );
+        setActivities({
+          Walking: { isActive: false, time: 0, startTime: null },
+          Waiting: { isActive: false, time: 0, startTime: null },
+          Assembly: { isActive: false, time: 0, startTime: null },
+          "Quality Task": { isActive: false, time: 0, startTime: null },
+        });
       }
     } catch (error) {
       console.error("Error getting active activities:", error);
@@ -199,19 +357,6 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     return Object.entries(activities)
       .filter(([_, act]) => act.isActive)
       .map(([name, _]) => name);
-  };
-
-  // Function to reset all frontend state
-  const resetFrontendState = () => {
-    setIsWorking(false);
-    setWorkTime(0);
-    setWorkStartTime(null);
-    setActivities({
-      Walking: { isActive: false, time: 0, startTime: null },
-      Waiting: { isActive: false, time: 0, startTime: null },
-      Assembly: { isActive: false, time: 0, startTime: null },
-      "Quality Task": { isActive: false, time: 0, startTime: null },
-    });
   };
 
   const handleWorkToggle = async () => {
@@ -290,7 +435,10 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         const { start_work_time, work_date } = response.data;
         setIsWorking(true);
         setWorkTime(0);
-        setWorkStartTime(new Date(start_work_time));
+        setIsFreshStart(true); // Mark as fresh start
+        // Set start time to current time for fresh start
+        const currentStartTime = new Date();
+        setWorkStartTime(currentStartTime);
 
         console.log("Daily log created successfully:", {
           start_work_time,
@@ -337,6 +485,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         setIsWorking(false);
         setWorkTime(0);
         setWorkStartTime(null);
+        setIsFreshStart(false);
 
         // Reset all activities
         setActivities({
@@ -489,12 +638,20 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   return (
     <SafeAreaView style={styles.container}>
       <CustomHeader />
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Timer Section */}
-        <View style={styles.timerSection}>
-          <Text style={styles.userNameText}>{displayName}</Text>
-          <Text style={styles.timerText}>{formatTime(workTime)}</Text>
-          <View style={styles.workButtonContainer}>
+      {isInitializing ? (
+        <View style={styles.initializingContainer}>
+          <Text style={styles.initializingText}>Loading work status...</Text>
+        </View>
+      ) : (
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Timer Section */}
+          <View style={styles.timerSection}>
+            <Text style={styles.userNameText}>{displayName}</Text>
+            <Text style={styles.timerText}>{formatTime(workTime)}</Text>
             <TouchableOpacity
               style={[
                 styles.workButton,
@@ -511,256 +668,222 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
                 size={moderateScale(20)}
               />
             </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.refreshButton}
-              onPress={() => {
-                resetFrontendState();
-                getWorkStatus(true);
-                getActiveActivities();
-              }}
-              disabled={isLoading}
-            >
+          </View>
+
+          {/* Active Activities Warning */}
+          {isWorking && getActiveActivitiesList().length > 0 && (
+            <View style={styles.activeActivitiesWarning}>
               <Icon
-                name="refresh"
+                name="warning"
                 type="ionicon"
-                color={DARK_GRAY}
+                color="#FF9500"
                 size={moderateScale(16)}
               />
+              <Text style={styles.activeActivitiesWarningText}>
+                Stop all activities before ending work day
+              </Text>
+            </View>
+          )}
+
+          {/* Activity Buttons Grid */}
+          <View style={styles.activityGrid}>
+            {/* Walking Button */}
+            <TouchableOpacity
+              style={[
+                styles.activityButton,
+                styles.walkingButton,
+                !isWorking && styles.disabledButton,
+                activities.Walking.isActive && styles.activeActivityButton,
+                isLoading && styles.loadingButton,
+              ]}
+              onPress={() => handleActivityPress("Walking")}
+              disabled={!isWorking || isLoading}
+            >
+              <Icon
+                name="pulse"
+                type="ionicon"
+                color={isWorking ? WHITE : MEDIUM_GRAY}
+                size={moderateScale(24)}
+              />
+              <Text
+                style={[
+                  styles.activityButtonText,
+                  !isWorking && styles.disabledButtonText,
+                ]}
+              >
+                Walking
+              </Text>
+              {activities.Walking.isActive && (
+                <View style={styles.activeIndicator}>
+                  <Icon
+                    name="radio-button-on"
+                    type="ionicon"
+                    color={WHITE}
+                    size={moderateScale(12)}
+                  />
+                </View>
+              )}
+            </TouchableOpacity>
+
+            {/* Waiting Button */}
+            <TouchableOpacity
+              style={[
+                styles.activityButton,
+                styles.waitingButton,
+                !isWorking && styles.disabledButton,
+                activities.Waiting.isActive && styles.activeActivityButton,
+                isLoading && styles.loadingButton,
+              ]}
+              onPress={() => handleActivityPress("Waiting")}
+              disabled={!isWorking || isLoading}
+            >
+              <Icon
+                name="time"
+                type="ionicon"
+                color={isWorking ? WHITE : MEDIUM_GRAY}
+                size={moderateScale(24)}
+              />
+              <Text
+                style={[
+                  styles.activityButtonText,
+                  !isWorking && styles.disabledButtonText,
+                ]}
+              >
+                Waiting
+              </Text>
+              {activities.Waiting.isActive && (
+                <View style={styles.activeIndicator}>
+                  <Icon
+                    name="radio-button-on"
+                    type="ionicon"
+                    color={WHITE}
+                    size={moderateScale(12)}
+                  />
+                </View>
+              )}
+            </TouchableOpacity>
+
+            {/* Assembly Button */}
+            <TouchableOpacity
+              style={[
+                styles.activityButton,
+                styles.assemblyButton,
+                !isWorking && styles.disabledButton,
+                activities.Assembly.isActive && styles.activeActivityButton,
+                isLoading && styles.loadingButton,
+              ]}
+              onPress={() => handleActivityPress("Assembly")}
+              disabled={!isWorking || isLoading}
+            >
+              <Icon
+                name="cube"
+                type="ionicon"
+                color={isWorking ? WHITE : MEDIUM_GRAY}
+                size={moderateScale(24)}
+              />
+              <Text
+                style={[
+                  styles.activityButtonText,
+                  !isWorking && styles.disabledButtonText,
+                ]}
+              >
+                Assembly
+              </Text>
+              {activities.Assembly.isActive && (
+                <View style={styles.activeIndicator}>
+                  <Icon
+                    name="radio-button-on"
+                    type="ionicon"
+                    color={WHITE}
+                    size={moderateScale(12)}
+                  />
+                </View>
+              )}
+            </TouchableOpacity>
+
+            {/* Quality Task Button */}
+            <TouchableOpacity
+              style={[
+                styles.activityButton,
+                styles.qualityButton,
+                !isWorking && styles.disabledButton,
+                activities["Quality Task"].isActive &&
+                  styles.activeActivityButton,
+                isLoading && styles.loadingButton,
+              ]}
+              onPress={() => handleActivityPress("Quality Task")}
+              disabled={!isWorking || isLoading}
+            >
+              <Icon
+                name="warning"
+                type="ionicon"
+                color={isWorking ? WHITE : MEDIUM_GRAY}
+                size={moderateScale(24)}
+              />
+              <Text
+                style={[
+                  styles.activityButtonText,
+                  !isWorking && styles.disabledButtonText,
+                ]}
+              >
+                Quality Task
+              </Text>
+              {activities["Quality Task"].isActive && (
+                <View style={styles.activeIndicator}>
+                  <Icon
+                    name="radio-button-on"
+                    type="ionicon"
+                    color={WHITE}
+                    size={moderateScale(12)}
+                  />
+                </View>
+              )}
             </TouchableOpacity>
           </View>
-        </View>
 
-        {/* Active Activities Warning */}
-        {isWorking && getActiveActivitiesList().length > 0 && (
-          <View style={styles.activeActivitiesWarning}>
-            <Icon
-              name="warning"
-              type="ionicon"
-              color="#FF9500"
-              size={moderateScale(16)}
-            />
-            <Text style={styles.activeActivitiesWarningText}>
-              Stop all activities before ending work day
-            </Text>
-          </View>
-        )}
-
-        {/* State Info */}
-        <View style={styles.stateInfo}>
-          <Text style={styles.stateInfoText}>
-            💡 Tap refresh button to sync with backend
-          </Text>
-        </View>
-
-        {/* Activity Buttons Grid */}
-        <View style={styles.activityGrid}>
-          {/* Walking Button */}
-          <TouchableOpacity
-            style={[
-              styles.activityButton,
-              styles.walkingButton,
-              !isWorking && styles.disabledButton,
-              activities.Walking.isActive && styles.activeActivityButton,
-              isLoading && styles.loadingButton,
-            ]}
-            onPress={() => handleActivityPress("Walking")}
-            disabled={!isWorking || isLoading}
-          >
-            <Icon
-              name="pulse"
-              type="ionicon"
-              color={isWorking ? WHITE : MEDIUM_GRAY}
-              size={moderateScale(24)}
-            />
-            <Text
-              style={[
-                styles.activityButtonText,
-                !isWorking && styles.disabledButtonText,
-              ]}
-            >
-              Walking
-            </Text>
-            {activities.Walking.isActive && (
-              <View style={styles.activeIndicator}>
-                <Icon
-                  name="radio-button-on"
-                  type="ionicon"
-                  color={WHITE}
-                  size={moderateScale(12)}
-                />
-              </View>
-            )}
-          </TouchableOpacity>
-
-          {/* Waiting Button */}
-          <TouchableOpacity
-            style={[
-              styles.activityButton,
-              styles.waitingButton,
-              !isWorking && styles.disabledButton,
-              activities.Waiting.isActive && styles.activeActivityButton,
-              isLoading && styles.loadingButton,
-            ]}
-            onPress={() => handleActivityPress("Waiting")}
-            disabled={!isWorking || isLoading}
-          >
-            <Icon
-              name="time"
-              type="ionicon"
-              color={isWorking ? WHITE : MEDIUM_GRAY}
-              size={moderateScale(24)}
-            />
-            <Text
-              style={[
-                styles.activityButtonText,
-                !isWorking && styles.disabledButtonText,
-              ]}
-            >
-              Waiting
-            </Text>
-            {activities.Waiting.isActive && (
-              <View style={styles.activeIndicator}>
-                <Icon
-                  name="radio-button-on"
-                  type="ionicon"
-                  color={WHITE}
-                  size={moderateScale(12)}
-                />
-              </View>
-            )}
-          </TouchableOpacity>
-
-          {/* Assembly Button */}
-          <TouchableOpacity
-            style={[
-              styles.activityButton,
-              styles.assemblyButton,
-              !isWorking && styles.disabledButton,
-              activities.Assembly.isActive && styles.activeActivityButton,
-              isLoading && styles.loadingButton,
-            ]}
-            onPress={() => handleActivityPress("Assembly")}
-            disabled={!isWorking || isLoading}
-          >
-            <Icon
-              name="cube"
-              type="ionicon"
-              color={isWorking ? WHITE : MEDIUM_GRAY}
-              size={moderateScale(24)}
-            />
-            <Text
-              style={[
-                styles.activityButtonText,
-                !isWorking && styles.disabledButtonText,
-              ]}
-            >
-              Assembly
-            </Text>
-            {activities.Assembly.isActive && (
-              <View style={styles.activeIndicator}>
-                <Icon
-                  name="radio-button-on"
-                  type="ionicon"
-                  color={WHITE}
-                  size={moderateScale(12)}
-                />
-              </View>
-            )}
-          </TouchableOpacity>
-
-          {/* Quality Task Button */}
-          <TouchableOpacity
-            style={[
-              styles.activityButton,
-              styles.qualityButton,
-              !isWorking && styles.disabledButton,
-              activities["Quality Task"].isActive &&
-                styles.activeActivityButton,
-              isLoading && styles.loadingButton,
-            ]}
-            onPress={() => handleActivityPress("Quality Task")}
-            disabled={!isWorking || isLoading}
-          >
-            <Icon
-              name="warning"
-              type="ionicon"
-              color={isWorking ? WHITE : MEDIUM_GRAY}
-              size={moderateScale(24)}
-            />
-            <Text
-              style={[
-                styles.activityButtonText,
-                !isWorking && styles.disabledButtonText,
-              ]}
-            >
-              Quality Task
-            </Text>
-            {activities["Quality Task"].isActive && (
-              <View style={styles.activeIndicator}>
-                <Icon
-                  name="radio-button-on"
-                  type="ionicon"
-                  color={WHITE}
-                  size={moderateScale(12)}
-                />
-              </View>
-            )}
-          </TouchableOpacity>
-        </View>
-
-        {/* Activity Timer Display */}
-        {Object.values(activities).some((activity) => activity.isActive) && (
-          <View style={styles.activityTimerSection}>
-            <Text style={styles.activityTimerTitle}>Active Activity Timer</Text>
-            {Object.entries(activities).map(
-              ([activityName, activity]) =>
-                activity.isActive && (
-                  <View
-                    key={activityName}
-                    style={styles.activityTimerContainer}
-                  >
-                    <View style={styles.activityTimerHeader}>
-                      <Text style={styles.activityTimerName}>
-                        {activityName}
+          {/* Activity Timer Display */}
+          {Object.values(activities).some((activity) => activity.isActive) && (
+            <View style={styles.activityTimerSection}>
+              <Text style={styles.activityTimerTitle}>
+                Active Activity Timer
+              </Text>
+              {Object.entries(activities).map(
+                ([activityName, activity]) =>
+                  activity.isActive && (
+                    <View
+                      key={activityName}
+                      style={styles.activityTimerContainer}
+                    >
+                      <View style={styles.activityTimerHeader}>
+                        <Text style={styles.activityTimerName}>
+                          {activityName}
+                        </Text>
+                        <TouchableOpacity
+                          style={[
+                            styles.stopActivityButton,
+                            isLoading && styles.loadingButton,
+                          ]}
+                          onPress={() => handleActivityPress(activityName)}
+                          disabled={isLoading}
+                        >
+                          <Icon
+                            name="stop"
+                            type="ionicon"
+                            color={WHITE}
+                            size={moderateScale(16)}
+                          />
+                        </TouchableOpacity>
+                      </View>
+                      <Text style={styles.activityTimerText}>
+                        {formatTime(activity.time)}
                       </Text>
-                      <TouchableOpacity
-                        style={[
-                          styles.stopActivityButton,
-                          isLoading && styles.loadingButton,
-                        ]}
-                        onPress={() => handleActivityPress(activityName)}
-                        disabled={isLoading}
-                      >
-                        <Icon
-                          name="stop"
-                          type="ionicon"
-                          color={WHITE}
-                          size={moderateScale(16)}
-                        />
-                      </TouchableOpacity>
                     </View>
-                    <Text style={styles.activityTimerText}>
-                      {formatTime(activity.time)}
-                    </Text>
-                  </View>
-                )
-            )}
-          </View>
-        )}
-
-        {/* Activity History Section */}
-        <View style={styles.historySection}>
-          <View style={styles.historyHeader}>
-            <Text style={styles.historyTitle}>Activity History</Text>
-            <Text style={styles.syncStatus}>
-              {isSyncingActivities ? "Syncing..." : "Synced"}
-            </Text>
-          </View>
-          <View style={styles.noHistoryContainer}>
-            <Text style={styles.noHistoryText}>No activity history yet</Text>
-          </View>
-        </View>
-      </ScrollView>
+                  )
+              )}
+            </View>
+          )}
+        </ScrollView>
+      )}
     </SafeAreaView>
   );
 };
@@ -769,6 +892,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: WHITE,
+  },
+  scrollView: {
+    flex: 1,
   },
   scrollContent: {
     paddingHorizontal: horizontalScale(20),
@@ -812,27 +938,12 @@ const styles = StyleSheet.create({
   loadingButton: {
     backgroundColor: MEDIUM_GRAY,
   },
-  historyButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: LIGHT_GRAY,
-    borderRadius: moderateScale(12),
-    paddingVertical: verticalScale(12),
-    paddingHorizontal: horizontalScale(15),
-    marginBottom: verticalScale(20),
-    alignSelf: "flex-start",
-  },
-  historyButtonText: {
-    marginLeft: horizontalScale(10),
-    fontSize: moderateScale(14),
-    fontWeight: "600",
-    color: DARK_GRAY,
-  },
+
   activityGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "space-between",
-    marginBottom: verticalScale(30),
+    marginBottom: verticalScale(25),
   },
   activityButton: {
     width: horizontalScale(150),
@@ -869,32 +980,7 @@ const styles = StyleSheet.create({
     marginTop: verticalScale(8),
     textAlign: "center",
   },
-  historySection: {
-    marginTop: verticalScale(10),
-  },
-  historyHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: verticalScale(15),
-  },
-  historyTitle: {
-    fontSize: moderateScale(16),
-    fontWeight: "600",
-    color: DARK_GRAY,
-  },
-  syncStatus: {
-    fontSize: moderateScale(12),
-    color: MEDIUM_GRAY,
-  },
-  noHistoryContainer: {
-    alignItems: "center",
-    paddingVertical: verticalScale(40),
-  },
-  noHistoryText: {
-    fontSize: moderateScale(14),
-    color: MEDIUM_GRAY,
-  },
+
   disabledButton: {
     opacity: 0.5,
   },
@@ -974,29 +1060,15 @@ const styles = StyleSheet.create({
     marginLeft: horizontalScale(8),
     flex: 1,
   },
-  workButtonContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: horizontalScale(8),
-  },
-  refreshButton: {
-    width: moderateScale(32),
-    height: moderateScale(32),
-    borderRadius: moderateScale(16),
-    backgroundColor: LIGHT_GRAY,
+  initializingContainer: {
+    flex: 1,
     justifyContent: "center",
     alignItems: "center",
+    backgroundColor: WHITE,
   },
-  stateInfo: {
-    backgroundColor: LIGHT_GRAY,
-    borderRadius: moderateScale(8),
-    padding: verticalScale(8),
-    marginBottom: verticalScale(15),
-    alignItems: "center",
-  },
-  stateInfoText: {
-    fontSize: moderateScale(12),
-    color: MEDIUM_GRAY,
+  initializingText: {
+    fontSize: moderateScale(16),
+    color: DARK_GRAY,
     textAlign: "center",
   },
 });
