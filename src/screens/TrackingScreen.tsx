@@ -21,6 +21,7 @@ import {
 } from "@colors";
 import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
 import { activityTrackingService } from "@/services/ActivityTracking";
+import { useActivityLogsService } from "@/services/ActivityLogs";
 
 interface LocationData {
   latitude: number;
@@ -30,7 +31,6 @@ interface LocationData {
 
 const TrackingScreen: React.FC = () => {
   const [isTracking, setIsTracking] = useState(false);
-  const [timer, setTimer] = useState(0);
   const [location, setLocation] = useState<Location.LocationObject | null>(
     null
   );
@@ -38,44 +38,88 @@ const TrackingScreen: React.FC = () => {
   const [hasLocationPermission, setHasLocationPermission] = useState(false);
   const [isGpsSignalAvailable, setIsGpsSignalAvailable] = useState(false);
 
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
   const locationSubscriptionRef = useRef<Location.LocationSubscription | null>(
     null
   );
   const mapRef = useRef<MapView>(null);
+  const activityLogsService = useActivityLogsService();
 
   // Request location permissions and check for active tracking
   useEffect(() => {
-    requestLocationPermission();
+    const initializeTracking = async () => {
+      await requestLocationPermission();
 
-    // Check if there's an active walking activity
-    if (
-      activityTrackingService.isTracking &&
-      activityTrackingService.currentActivity === "walking"
-    ) {
-      setIsTracking(true);
-      setTimer(0);
-    }
-  }, []);
+      // Check if there's an active walking activity from both service and backend
+      const hasActiveTracking =
+        activityTrackingService.isTracking &&
+        activityTrackingService.currentActivity === "walking";
 
-  // Timer effect
-  useEffect(() => {
-    if (isTracking) {
-      timerRef.current = setInterval(() => {
-        setTimer((prev) => prev + 1);
-      }, 1000);
-    } else {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-      }
-    }
-
-    return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
+      if (hasActiveTracking) {
+        setIsTracking(true);
+      } else {
+        // Double check with backend API
+        try {
+          const response = await activityLogsService.getActiveActivities();
+          if (response.active_activities) {
+            const walkingActivity = response.active_activities.find(
+              (activity) => activity.activity_type === "walking"
+            );
+            if (walkingActivity) {
+              setIsTracking(true);
+              console.log("Found active walking activity, starting tracking");
+            }
+          }
+        } catch (error) {
+          console.error("Error checking active activities on mount:", error);
+        }
       }
     };
-  }, [isTracking]);
+
+    initializeTracking();
+  }, []);
+
+  // Monitor walking activity status and start/stop tracking accordingly
+  useEffect(() => {
+    const checkWalkingActivityStatus = async () => {
+      try {
+        const response = await activityLogsService.getActiveActivities();
+
+        if (response.active_activities) {
+          const walkingActivity = response.active_activities.find(
+            (activity) => activity.activity_type === "walking"
+          );
+
+          if (walkingActivity && !isTracking) {
+            // Walking activity is active but we're not tracking - start tracking
+            console.log("Walking activity started, starting tracking");
+            setIsTracking(true);
+            setLocationHistory([]);
+            // Ensure location updates are started
+            if (hasLocationPermission) {
+              startLocationUpdates();
+            }
+          } else if (!walkingActivity && isTracking) {
+            // No walking activity is active but we're still tracking - stop tracking
+            console.log("Walking activity stopped, stopping tracking");
+            stopTracking();
+          }
+        } else if (isTracking) {
+          // No active activities at all, stop tracking
+          console.log("No active activities found, stopping tracking");
+          stopTracking();
+        }
+      } catch (error) {
+        console.error("Error checking walking activity status:", error);
+      }
+    };
+
+    // Check every 5 seconds if walking activity status has changed
+    const interval = setInterval(checkWalkingActivityStatus, 5000);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [isTracking, activityLogsService, hasLocationPermission]);
 
   const requestLocationPermission = async () => {
     try {
@@ -153,7 +197,6 @@ const TrackingScreen: React.FC = () => {
 
   const startTracking = () => {
     setIsTracking(true);
-    setTimer(0);
     setLocationHistory([]);
     Alert.alert("Tracking Started", "Your activity tracking has begun!");
   };
@@ -162,19 +205,7 @@ const TrackingScreen: React.FC = () => {
     setIsTracking(false);
     stopLocationUpdates();
     activityTrackingService.stopActivity();
-    Alert.alert(
-      "Tracking Stopped",
-      `Activity completed! Total time: ${formatTime(timer)}`
-    );
-  };
-
-  const formatTime = (seconds: number): string => {
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    const secs = seconds % 60;
-    return `${hours.toString().padStart(2, "0")}:${minutes
-      .toString()
-      .padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+    Alert.alert("Tracking Stopped", "Activity tracking has been stopped.");
   };
 
   const getStatusColor = () => {
@@ -233,14 +264,6 @@ const TrackingScreen: React.FC = () => {
             </View>
           </View>
         </View>
-
-        {/* Timer Section */}
-        {isTracking && (
-          <View style={styles.timerSection}>
-            <Text style={styles.timerTitle}>Activity Timer</Text>
-            <Text style={styles.timerText}>{formatTime(timer)}</Text>
-          </View>
-        )}
 
         {/* Map Section */}
         {hasLocationPermission && (
@@ -406,24 +429,6 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(14),
     color: PRIMARY_ORANGE,
     flex: 1,
-  },
-  timerSection: {
-    backgroundColor: WHITE,
-    borderRadius: moderateScale(10),
-    padding: moderateScale(15),
-    marginBottom: verticalScale(20),
-    alignItems: "center",
-  },
-  timerTitle: {
-    fontSize: moderateScale(16),
-    fontWeight: "bold",
-    color: DARK_GRAY,
-    marginBottom: verticalScale(10),
-  },
-  timerText: {
-    fontSize: moderateScale(32),
-    fontWeight: "bold",
-    color: PRIMARY_ORANGE,
   },
   mapContainer: {
     height: verticalScale(200),
