@@ -22,6 +22,7 @@ import {
 import { useAppSelector } from "@/store/hooks";
 import { getWorkTimesService } from "@/services/WorkTimes";
 import { useActivityLogsService } from "@/services/ActivityLogs";
+import { activityTrackingService } from "@/services/ActivityTracking";
 
 interface MainAppScreenProps {
   navigation: any;
@@ -531,6 +532,11 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           `${activity} activity has been started successfully.`,
           [{ text: "OK", style: "default" }]
         );
+
+        // If it's a walking activity, start location tracking and navigate to tracking screen
+        if (activity === "Walking") {
+          activityTrackingService.startActivity(activityType, navigation);
+        }
       } catch (error: any) {
         console.error("Error starting activity:", error);
         Alert.alert(
