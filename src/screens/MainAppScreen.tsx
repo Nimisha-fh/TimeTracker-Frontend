@@ -123,7 +123,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     };
   }, [isWorking, workStartTime, workTime]);
 
-  // Timer effect for active activities - continues from start time
+  // Timer effect for active activities - Fixed to prevent infinite loop
   useEffect(() => {
     let interval: NodeJS.Timeout;
 
@@ -132,27 +132,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     );
 
     if (hasActiveActivity) {
-      // Calculate initial elapsed time for each active activity
-      const now = new Date();
-      setActivities((prevActivities) => {
-        const updatedActivities = { ...prevActivities };
-        Object.keys(updatedActivities).forEach((activityName) => {
-          if (
-            updatedActivities[activityName].isActive &&
-            updatedActivities[activityName].startTime
-          ) {
-            const elapsedSeconds = Math.floor(
-              (now.getTime() -
-                updatedActivities[activityName].startTime!.getTime()) /
-                1000
-            );
-            updatedActivities[activityName].time = Math.max(0, elapsedSeconds);
-          }
-        });
-        return updatedActivities;
-      });
-
-      // Start timer to continue counting
+      // Start timer to continue counting (don't recalculate here to avoid infinite loop)
       interval = setInterval(() => {
         setActivities((prevActivities) => {
           const updatedActivities = { ...prevActivities };
@@ -171,7 +151,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         clearInterval(interval);
       }
     };
-  }, [activities]);
+  }, [activities]); // Keep dependency but remove setState inside useEffect
 
   const getWorkStatus = async (forceRefresh = false) => {
     try {
