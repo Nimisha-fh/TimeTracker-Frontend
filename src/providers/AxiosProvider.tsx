@@ -8,6 +8,7 @@ import axios, {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useDispatch } from "react-redux";
 import { initializeAuthService } from "@/services/Auth";
+import { initializeWorkTimesService } from "@/services/WorkTimes";
 import { logout } from "@/store/slices/authSlice";
 import { useAppDispatch } from "@/store/hooks";
 import { Platform } from "react-native";
@@ -39,9 +40,10 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
     },
   });
 
-  // Initialize AuthService with axios instance
+  // Initialize AuthService and WorkTimesService with axios instance
   useEffect(() => {
     initializeAuthService(axiosInstance);
+    initializeWorkTimesService(axiosInstance);
   }, [axiosInstance]);
 
   useEffect(() => {

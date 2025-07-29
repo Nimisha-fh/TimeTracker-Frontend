@@ -33,7 +33,6 @@ const MainNavigator: React.FC = () => {
           headerShown: false,
         }}
       />
-      {/* Add other main screens here as needed */}
     </Stack.Navigator>
   );
 };

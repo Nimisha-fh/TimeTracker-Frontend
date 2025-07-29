@@ -20,6 +20,7 @@ import {
   BLACK,
 } from "@colors";
 import { useAppSelector } from "@/store/hooks";
+import { getWorkTimesService } from "@/services/WorkTimes";
 
 interface MainAppScreenProps {
   navigation: any;
@@ -30,6 +31,12 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const [isWorking, setIsWorking] = useState(false);
   const [workTime, setWorkTime] = useState(0);
   const [workStartTime, setWorkStartTime] = useState<Date | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  // Get work status on component mount
+  useEffect(() => {
+    getWorkStatus();
+  }, []);
 
   // Timer effect
   useEffect(() => {
@@ -48,7 +55,29 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     };
   }, [isWorking]);
 
-  const handleWorkToggle = () => {
+  const getWorkStatus = async () => {
+    try {
+      const workTimesService = getWorkTimesService();
+      const response = await workTimesService.getWorkStatus();
+
+      if (response.success && response.data) {
+        const { is_working, current_duration_seconds } = response.data;
+        setIsWorking(is_working);
+        setWorkTime(current_duration_seconds);
+
+        // If currently working, set the start time for accurate timer
+        if (is_working && response.data.start_work_time) {
+          setWorkStartTime(new Date(response.data.start_work_time));
+        }
+      }
+    } catch (error) {
+      console.error("Error getting work status:", error);
+    }
+  };
+
+  const handleWorkToggle = async () => {
+    if (isLoading) return;
+
     if (isWorking) {
       // Stop work - show confirmation
       Alert.alert(
@@ -62,10 +91,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           {
             text: "End Work",
             style: "destructive",
-            onPress: () => {
-              setIsWorking(false);
-              setWorkTime(0);
-              setWorkStartTime(null);
+            onPress: async () => {
+              await endWork();
             },
           },
         ]
@@ -83,9 +110,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           {
             text: "Start Work",
             style: "default",
-            onPress: () => {
-              setIsWorking(true);
-              setWorkStartTime(new Date());
+            onPress: async () => {
+              await startWork();
             },
           },
         ]
@@ -93,9 +119,99 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     }
   };
 
+  const startWork = async () => {
+    try {
+      setIsLoading(true);
+      const workTimesService = getWorkTimesService();
+      console.log("Starting work - calling daily logs API...");
+      const response = await workTimesService.startWork();
+
+      console.log("Start work response:", response);
+
+      if (response.success && response.data) {
+        const { start_work_time, work_date } = response.data;
+        setIsWorking(true);
+        setWorkTime(0);
+        setWorkStartTime(new Date(start_work_time));
+
+        console.log("Daily log created successfully:", {
+          start_work_time,
+          work_date,
+        });
+
+        // Show success message with daily log information
+        const today = new Date().toLocaleDateString();
+        Alert.alert(
+          "Work Started Successfully! 🎯",
+          `Daily work log created for ${today}\n\nStart Time: ${new Date(
+            start_work_time
+          ).toLocaleTimeString()}\n\nYour work time is now being tracked.`,
+          [{ text: "OK", style: "default" }]
+        );
+      } else {
+        console.error("Start work failed:", response);
+        Alert.alert(
+          "Error",
+          response.message || response.error || "Failed to start work"
+        );
+      }
+    } catch (error: any) {
+      console.error("Error starting work:", error);
+      Alert.alert("Error", "Failed to start work");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const endWork = async () => {
+    try {
+      setIsLoading(true);
+      const workTimesService = getWorkTimesService();
+      const response = await workTimesService.endWork();
+
+      if (response.success && response.data) {
+        const {
+          duration_formatted,
+          work_date,
+          start_work_time,
+          end_work_time,
+        } = response.data;
+        setIsWorking(false);
+        setWorkTime(0);
+        setWorkStartTime(null);
+
+        // Show detailed completion message
+        const today = new Date().toLocaleDateString();
+        const startTime = new Date(start_work_time).toLocaleTimeString();
+        const endTime = new Date(end_work_time).toLocaleTimeString();
+
+        Alert.alert(
+          "Work Session Completed! ✅",
+          `Daily work log updated for ${today}\n\nStart Time: ${startTime}\nEnd Time: ${endTime}\nTotal Duration: ${duration_formatted}\n\nYour work session has been saved.`,
+          [{ text: "OK", style: "default" }]
+        );
+      } else {
+        Alert.alert(
+          "Error",
+          response.message || response.error || "Failed to end work"
+        );
+      }
+    } catch (error: any) {
+      console.error("Error ending work:", error);
+      Alert.alert("Error", "Failed to end work");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleActivityPress = (activity: string) => {
     console.log(`Activity pressed: ${activity}`);
     // Handle activity logging here
+  };
+
+  const getDailyLogs = async () => {
+    // Navigate to Analytics tab
+    navigation.navigate("Analytics");
   };
 
   const formatTime = (seconds: number) => {
@@ -121,8 +237,13 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           <Text style={styles.userNameText}>{displayName}</Text>
           <Text style={styles.timerText}>{formatTime(workTime)}</Text>
           <TouchableOpacity
-            style={[styles.workButton, isWorking && styles.stopButton]}
+            style={[
+              styles.workButton,
+              isWorking && styles.stopButton,
+              isLoading && styles.loadingButton,
+            ]}
             onPress={handleWorkToggle}
+            disabled={isLoading}
           >
             <Icon
               name={isWorking ? "pause" : "play"}
@@ -298,6 +419,25 @@ const styles = StyleSheet.create({
   },
   stopButton: {
     backgroundColor: "#FF3B30",
+  },
+  loadingButton: {
+    backgroundColor: MEDIUM_GRAY,
+  },
+  historyButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: LIGHT_GRAY,
+    borderRadius: moderateScale(12),
+    paddingVertical: verticalScale(12),
+    paddingHorizontal: horizontalScale(15),
+    marginBottom: verticalScale(20),
+    alignSelf: "flex-start",
+  },
+  historyButtonText: {
+    marginLeft: horizontalScale(10),
+    fontSize: moderateScale(14),
+    fontWeight: "600",
+    color: DARK_GRAY,
   },
   activityGrid: {
     flexDirection: "row",

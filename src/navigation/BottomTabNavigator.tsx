@@ -12,7 +12,7 @@ import {
 } from "@colors";
 import MainAppScreen from "@/screens/MainAppScreen";
 import TrackingScreen from "@/screens/TrackingScreen";
-import HistoryScreen from "@/screens/HistoryScreen";
+import AnalyticsScreen from "@/screens/AnalyticsScreen";
 import ProfileScreen from "@/screens/ProfileScreen";
 
 const Tab = createBottomTabNavigator<BottomTabParamList>();
@@ -78,7 +78,7 @@ const BottomTabNavigator: React.FC = () => {
       />
       <Tab.Screen
         name="Analytics"
-        component={HistoryScreen}
+        component={AnalyticsScreen}
         options={{
           title: "Analytics",
         }}

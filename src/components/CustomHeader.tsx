@@ -20,18 +20,17 @@ const CustomHeader: React.FC<CustomHeaderProps> = ({ title }) => (
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: WHITE, // Use PRIMARY_ORANGE if available
     width: "100%",
-    minHeight: verticalScale(56), // Ensures header is visible
-    paddingTop: verticalScale(10),
-    paddingBottom: verticalScale(10),
+    height: verticalScale(60), // Fixed height instead of flex: 1
+    paddingTop: verticalScale(8),
+    paddingBottom: verticalScale(8),
   },
   logo: {
-    height: verticalScale(60),
-    width: horizontalScale(120),
+    height: verticalScale(40), // Reduced logo height
+    width: horizontalScale(100), // Reduced logo width
   },
 });
 
