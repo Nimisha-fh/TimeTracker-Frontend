@@ -22,7 +22,8 @@ export interface ActivitySummary {
 }
 
 export interface ActivityLogsResponse {
-  date: string;
+  date?: string;
+  daily_work_log_id?: string;
   activities: ActivityLog[];
   summary: ActivitySummary;
   total_activities: number;
@@ -127,6 +128,23 @@ export const useActivityLogsService = () => {
         return response.data.data;
       } catch (error) {
         console.error("Error getting activities by date:", error);
+        throw error;
+      }
+    },
+
+    /**
+     * Get activities for specific daily work log
+     */
+    async getActivitiesByDailyWorkLog(
+      dailyWorkLogId: string
+    ): Promise<ActivityLogsResponse> {
+      try {
+        const response = await axiosInstance.get(
+          `/activity-logs/daily-work-log/${dailyWorkLogId}`
+        );
+        return response.data.data;
+      } catch (error) {
+        console.error("Error getting activities by daily work log:", error);
         throw error;
       }
     },

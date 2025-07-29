@@ -22,31 +22,22 @@ import {
   BLACK,
 } from "@colors";
 import { getWorkTimesService, DailyWorkLog } from "@/services/WorkTimes";
+import { useActivityLogsService, ActivityLog } from "@/services/ActivityLogs";
 
-interface Activity {
-  id: string;
-  session_id: string;
-  activity_type: string;
-  start_time: string;
-  end_time?: string;
-  duration?: number;
-  context_data?: any;
-  location_id?: string;
-  photo_filename?: string;
-  remarks?: string;
-  created_at: string;
-  updated_at: string;
-}
+// Using ActivityLog from the service instead of custom Activity interface
 
 const AnalyticsScreen: React.FC = () => {
   const [workLogs, setWorkLogs] = useState<DailyWorkLog[]>([]);
   const [selectedDayActivities, setSelectedDayActivities] = useState<
-    Activity[]
+    ActivityLog[]
   >([]);
   const [selectedDay, setSelectedDay] = useState<DailyWorkLog | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [showActivityModal, setShowActivityModal] = useState(false);
+  const [isLoadingActivities, setIsLoadingActivities] = useState(false);
+
+  const activityLogsService = useActivityLogsService();
 
   useEffect(() => {
     fetchWorkLogs();
@@ -73,61 +64,67 @@ const AnalyticsScreen: React.FC = () => {
     }
   };
 
-  const fetchDayActivities = async (workDate: string) => {
+  const fetchDayActivities = async (workLog: DailyWorkLog) => {
     try {
-      // TODO: Implement activity fetching from backend for specific date
-      // For now, showing mock data
-      const mockActivities: Activity[] = [
-        {
-          id: "1",
-          session_id: "session1",
-          activity_type: "walking",
-          start_time: "2024-01-15T09:00:00Z",
-          end_time: "2024-01-15T09:15:00Z",
-          duration: 900,
-          context_data: {},
-          created_at: "2024-01-15T09:00:00Z",
-          updated_at: "2024-01-15T09:15:00Z",
-        },
-        {
-          id: "2",
-          session_id: "session1",
-          activity_type: "assembly",
-          start_time: "2024-01-15T09:15:00Z",
-          end_time: "2024-01-15T10:30:00Z",
-          duration: 4500,
-          context_data: {},
-          created_at: "2024-01-15T09:15:00Z",
-          updated_at: "2024-01-15T10:30:00Z",
-        },
-        {
-          id: "3",
-          session_id: "session1",
-          activity_type: "waiting",
-          start_time: "2024-01-15T10:30:00Z",
-          end_time: "2024-01-15T10:45:00Z",
-          duration: 900,
-          context_data: { reason: "Waiting for Material" },
-          created_at: "2024-01-15T10:30:00Z",
-          updated_at: "2024-01-15T10:45:00Z",
-        },
-        {
-          id: "4",
-          session_id: "session1",
-          activity_type: "quality_task",
-          start_time: "2024-01-15T10:45:00Z",
-          end_time: "2024-01-15T11:30:00Z",
-          duration: 2700,
-          context_data: {},
-          remarks: "Quality check completed successfully",
-          created_at: "2024-01-15T10:45:00Z",
-          updated_at: "2024-01-15T11:30:00Z",
-        },
-      ];
-      setSelectedDayActivities(mockActivities);
+      setIsLoadingActivities(true);
+
+      console.log("=== FETCHING ACTIVITIES FOR WORK LOG ===");
+      console.log("Work Log ID:", workLog.id);
+      console.log("Work Date:", workLog.work_date);
+      console.log("=========================================");
+
+      // Try to get activities by daily work log ID first
+      try {
+        const response = await activityLogsService.getActivitiesByDailyWorkLog(
+          workLog.id
+        );
+
+        console.log("=== ACTIVITIES BY WORK LOG RESPONSE ===");
+        console.log("Full Response:", JSON.stringify(response, null, 2));
+        console.log("Activities Count:", response.activities?.length || 0);
+        console.log("Activities:", response.activities);
+        console.log("Summary:", response.summary);
+        console.log("=======================================");
+
+        if (response.activities && response.activities.length > 0) {
+          setSelectedDayActivities(response.activities);
+          return;
+        }
+      } catch (error) {
+        console.log("No activities found by work log ID, trying by date...");
+      }
+
+      // Fallback to date-based search
+      const dateObj = new Date(workLog.work_date);
+      const formattedDate = dateObj.toISOString().split("T")[0];
+
+      console.log("=== FETCHING ACTIVITIES BY DATE (FALLBACK) ===");
+      console.log("Formatted Date:", formattedDate);
+      console.log("==============================================");
+
+      const response = await activityLogsService.getActivitiesByDate(
+        formattedDate
+      );
+
+      console.log("=== ACTIVITIES BY DATE RESPONSE ===");
+      console.log("Full Response:", JSON.stringify(response, null, 2));
+      console.log("Activities Count:", response.activities?.length || 0);
+      console.log("Activities:", response.activities);
+      console.log("Summary:", response.summary);
+      console.log("===================================");
+
+      if (response.activities && response.activities.length > 0) {
+        setSelectedDayActivities(response.activities);
+      } else {
+        setSelectedDayActivities([]);
+      }
     } catch (error) {
       console.error("Error fetching day activities:", error);
+      console.error("Error details:", JSON.stringify(error, null, 2));
       Alert.alert("Error", "Failed to load day activities");
+      setSelectedDayActivities([]);
+    } finally {
+      setIsLoadingActivities(false);
     }
   };
 
@@ -232,8 +229,14 @@ const AnalyticsScreen: React.FC = () => {
   };
 
   const handleDayPress = async (log: DailyWorkLog) => {
+    console.log("=== HANDLE DAY PRESS ===");
+    console.log("Selected Log:", log);
+    console.log("Work Date:", log.work_date);
+    console.log("Work Date Type:", typeof log.work_date);
+    console.log("=========================");
+
     setSelectedDay(log);
-    await fetchDayActivities(log.work_date);
+    await fetchDayActivities(log);
     setShowActivityModal(true);
   };
 
@@ -290,7 +293,7 @@ const AnalyticsScreen: React.FC = () => {
     </TouchableOpacity>
   );
 
-  const renderActivity = (activity: Activity, index: number) => (
+  const renderActivity = (activity: ActivityLog, index: number) => (
     <View key={activity.id} style={styles.activityItem}>
       <View style={styles.activityHeader}>
         <View style={styles.activityTypeContainer}>
@@ -338,34 +341,23 @@ const AnalyticsScreen: React.FC = () => {
             color={PRIMARY_ORANGE}
           />
           <Text style={styles.durationText}>
-            {formatDuration(activity.duration)}
+            {activity.duration_formatted ||
+              formatDuration(activity.duration || 0)}
           </Text>
         </View>
 
-        {activity.context_data &&
-          Object.keys(activity.context_data).length > 0 && (
-            <View style={styles.contextRow}>
-              <Icon
-                name="information-circle-outline"
-                type="ionicon"
-                size={14}
-                color={MEDIUM_GRAY}
-              />
-              <Text style={styles.contextText}>
-                {JSON.stringify(activity.context_data)}
-              </Text>
-            </View>
-          )}
-
-        {activity.remarks && (
-          <View style={styles.remarksRow}>
+        {/* Show activity date if available */}
+        {activity.date && (
+          <View style={styles.contextRow}>
             <Icon
-              name="chatbubble-outline"
+              name="calendar-outline"
               type="ionicon"
               size={14}
               color={MEDIUM_GRAY}
             />
-            <Text style={styles.remarksText}>{activity.remarks}</Text>
+            <Text style={styles.contextText}>
+              Date: {new Date(activity.date).toLocaleDateString()}
+            </Text>
           </View>
         )}
       </View>
@@ -503,7 +495,11 @@ const AnalyticsScreen: React.FC = () => {
             )}
 
             <Text style={styles.activitiesTitle}>Activities</Text>
-            {selectedDayActivities.length === 0 ? (
+            {isLoadingActivities ? (
+              <View style={styles.noActivitiesContainer}>
+                <Text style={styles.loadingText}>Loading activities...</Text>
+              </View>
+            ) : selectedDayActivities.length === 0 ? (
               <View style={styles.noActivitiesContainer}>
                 <Icon
                   name="list-outline"
