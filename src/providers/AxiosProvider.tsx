@@ -15,8 +15,8 @@ import { Platform } from "react-native";
 
 const API_BASE_URL =
   Platform.OS === "android"
-    ? "http://192.168.0.65:5001"
-    : "http://192.168.0.65:5001";
+    ? "http://192.168.178.157:5001"
+    : "http://192.168.178.157:5001";
 
 interface AxiosContextType {
   axiosInstance: AxiosInstance;
