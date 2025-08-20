@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import * as React from "react";
+import { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -13,14 +14,14 @@ import {
 } from "react-native";
 import { Input, Button } from "@rneui/themed";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
+import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
 import {
   PRIMARY_ORANGE,
   DARK_GRAY,
   MEDIUM_GRAY,
   LIGHT_GRAY,
   WHITE,
-} from "@colors";
+} from "@/constants/colors";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { AuthStackParamList } from "@/navigation/types";
 

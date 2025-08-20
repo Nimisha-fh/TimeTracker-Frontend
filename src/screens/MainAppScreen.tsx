@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import * as React from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   View,
   Text,
@@ -6,11 +7,15 @@ import {
   TouchableOpacity,
   ScrollView,
   Alert,
+  ActivityIndicator,
+  TextInput,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon } from "@rneui/themed";
+import * as ImagePicker from 'expo-image-picker';
 import CustomHeader from "@/components/CustomHeader";
-import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
+import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
 import {
   PRIMARY_ORANGE,
   DARK_GRAY,
@@ -18,803 +23,599 @@ import {
   LIGHT_GRAY,
   WHITE,
   BLACK,
-} from "@colors";
+} from "@/constants/colors";
 import { useAppSelector } from "@/store/hooks";
-import { getWorkTimesService } from "@/services/WorkTimes";
+import { getWorkdayService } from "@/services/Workday";
+import { getActivitiesService } from "@/services/Activities";
 import { useActivityLogsService } from "@/services/ActivityLogs";
-import { activityTrackingService } from "@/services/ActivityTracking";
+import { activityTimerService } from "@/services/ActivityTimer";
 
 interface MainAppScreenProps {
   navigation: any;
 }
 
 interface ActivityState {
+  id: string | null;
   isActive: boolean;
   time: number;
   startTime: Date | null;
 }
 
+interface WorkdaySummary {
+  workday: any;
+  activities: any[];
+  summary: any;
+}
+
 const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const { user } = useAppSelector((state) => state.auth);
-  const [isWorking, setIsWorking] = useState(false);
-  const [workTime, setWorkTime] = useState(0);
-  const [workStartTime, setWorkStartTime] = useState<Date | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isSyncingActivities, setIsSyncingActivities] = useState(false);
-  const [isInitializing, setIsInitializing] = useState(true);
-  const [isFreshStart, setIsFreshStart] = useState(false);
 
-  // Activity logs service
-  const activityLogsService = useActivityLogsService();
+  // 🔥 NEW: Workday state management
+  const [workdayId, setWorkdayId] = useState<string | null>(null);
+  const [isWorkdayActive, setIsWorkdayActive] = useState(false);
+  const [workdayStartTime, setWorkdayStartTime] = useState<Date | null>(null);
+  const [workdayDuration, setWorkdayDuration] = useState(0);
+  const [workdaySummary, setWorkdaySummary] = useState<WorkdaySummary | null>(null);
 
-  // Activity states
+  // 🔥 NEW: Activity state management
+  const [currentActivity, setCurrentActivity] = useState<string | null>(null);
   const [activities, setActivities] = useState<Record<string, ActivityState>>({
-    Walking: { isActive: false, time: 0, startTime: null },
-    Waiting: { isActive: false, time: 0, startTime: null },
-    Assembly: { isActive: false, time: 0, startTime: null },
-    "Quality Task": { isActive: false, time: 0, startTime: null },
+    Walking: { id: null, isActive: false, time: 0, startTime: null },
+    Waiting: { id: null, isActive: false, time: 0, startTime: null },
+    Assembly: { id: null, isActive: false, time: 0, startTime: null },
+    "Quality Task": { id: null, isActive: false, time: 0, startTime: null },
+    Pause: { id: null, isActive: false, time: 0, startTime: null },
   });
 
-  // Activity type mapping for API calls
+  // 🔥 NEW: Waiting and Pause specific states
+  const [waitingReason, setWaitingReason] = useState("");
+  const [waitingPhoto, setWaitingPhoto] = useState<string | null>(null);
+  const [pausePhoto, setPausePhoto] = useState<string | null>(null);
+
+  // 🔥 NEW: Loading states
+  const [isLoading, setIsLoading] = useState(false);
+  const [isInitializing, setIsInitializing] = useState(true);
+
+  // 🔥 NEW: Services
+  const workdayService = getWorkdayService();
+  const activitiesService = getActivitiesService();
+  const activityLogsService = useActivityLogsService();
+
+  // 🔥 NEW: Activity type mapping
   const activityTypeMapping = {
     Walking: "walking",
     Waiting: "waiting",
     Assembly: "assembly",
     "Quality Task": "quality_task",
+    Pause: "pause",
   };
 
-  // Check database on app launch to continue work from where it left off
-  useEffect(() => {
-    const initializeApp = async () => {
-      try {
-        setIsInitializing(true);
-
-        // Fetch current work status and active activities from database
-        await getWorkStatus(true);
-        await getActiveActivities();
-      } catch (error) {
-        console.error("Error initializing app:", error);
-      } finally {
-        setIsInitializing(false);
-      }
-    };
-
-    initializeApp();
-  }, []);
-
-  // Timer effect for work time - continues from start time
-  useEffect(() => {
-    let interval: NodeJS.Timeout;
-
-    if (isWorking && workStartTime) {
-      // For fresh starts, start from 0
-      if (isFreshStart || workTime === 0) {
-        // Start timer from 0 for fresh work sessions
-        interval = setInterval(() => {
-          setWorkTime((prev) => prev + 1);
-        }, 1000);
-      } else {
-        // For resumed work, calculate elapsed time from start time
-        const now = new Date();
-        const elapsedSeconds = Math.floor(
-          (now.getTime() - workStartTime.getTime()) / 1000
-        );
-        setWorkTime(Math.max(0, elapsedSeconds));
-
-        // Start timer to continue counting
-        interval = setInterval(() => {
-          setWorkTime((prev) => prev + 1);
-        }, 1000);
-      }
-    } else if (isWorking && !workStartTime) {
-      // Fallback: just increment from current value
-      interval = setInterval(() => {
-        setWorkTime((prev) => prev + 1);
-      }, 1000);
+  // 🔥 NEW: Utility function to format time
+  const formatTime = (seconds: number): string => {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const secs = seconds % 60;
+    
+    if (hours > 0) {
+      return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
     }
+    return `${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  };
 
-    return () => {
-      if (interval) {
-        clearInterval(interval);
-      }
-    };
-  }, [isWorking, workStartTime, workTime]);
-
-  // Timer effect for active activities - Fixed to prevent infinite loop
-  useEffect(() => {
-    let interval: NodeJS.Timeout;
-
-    const hasActiveActivity = Object.values(activities).some(
-      (activity) => activity.isActive
-    );
-
-    if (hasActiveActivity) {
-      // Start timer to continue counting (don't recalculate here to avoid infinite loop)
-      interval = setInterval(() => {
-        setActivities((prevActivities) => {
-          const updatedActivities = { ...prevActivities };
-          Object.keys(updatedActivities).forEach((activityName) => {
-            if (updatedActivities[activityName].isActive) {
-              updatedActivities[activityName].time += 1;
-            }
-          });
-          return updatedActivities;
-        });
-      }, 1000);
-    }
-
-    return () => {
-      if (interval) {
-        clearInterval(interval);
-      }
-    };
-  }, [activities]); // Keep dependency but remove setState inside useEffect
-
-  const getWorkStatus = async (forceRefresh = false) => {
+  // 🔥 NEW: Image picker for photos
+  const handleImagePicker = async (setPhotoFunction: (uri: string | null) => void) => {
     try {
-      const workTimesService = getWorkTimesService();
-      const response = await workTimesService.getWorkStatus();
-
-      if (response.success && response.data) {
-        const { is_working, work_completed, current_duration_seconds } =
-          response.data;
-
-        // Always update state on app launch (forceRefresh) or if work is active
-        if (forceRefresh || is_working) {
-          // Only set work as active if we have valid data from database
-          if (forceRefresh) {
-            // On app launch, only set as working if database confirms it
-            setIsWorking(is_working);
-
-            if (is_working && response.data.start_work_time) {
-              // Senior React Native approach: Handle timezone conversion properly
-              const serverStartTime = new Date(response.data.start_work_time);
-              const localCurrentTime = new Date();
-
-              // Get timezone offset to convert server time to local time
-              const timezoneOffset =
-                localCurrentTime.getTimezoneOffset() * 60000; // Convert to milliseconds
-
-              // Convert server time to local time
-              const localStartTime = new Date(
-                serverStartTime.getTime() - timezoneOffset
-              );
-
-              // Calculate elapsed time using local times
-              const elapsedSeconds = Math.floor(
-                (localCurrentTime.getTime() - localStartTime.getTime()) / 1000
-              );
-
-              // Set the calculated elapsed time
-              setWorkStartTime(localStartTime);
-              setWorkTime(Math.max(0, elapsedSeconds));
-            } else {
-              // If no active work in database, reset to clean state
-              setIsWorking(false);
-              setWorkStartTime(null);
-              setWorkTime(0);
-              setIsFreshStart(false);
-            }
-          } else {
-            // For non-force refresh, update normally
-            setIsWorking(is_working);
-            setWorkTime(current_duration_seconds);
-          }
-        }
-
-        // If work is completed, show a message
-        if (work_completed) {
-          // Work day already completed today
-        }
-
-        // Log the response for debugging
-        if (forceRefresh) {
-          // Database work status logging removed for production
-        }
-      }
-    } catch (error) {
-      console.error("Error getting work status:", error);
-    }
-  };
-
-  const getActiveActivities = async () => {
-    try {
-      setIsSyncingActivities(true);
-      const response = await activityLogsService.getActiveActivities();
-
-      if (response.active_activities && response.active_activities.length > 0) {
-        // Update local activity states based on backend data
-        const updatedActivities = { ...activities };
-
-        // Reset all activities to inactive first
-        Object.keys(updatedActivities).forEach((activityName) => {
-          updatedActivities[activityName] = {
-            ...updatedActivities[activityName],
-            isActive: false,
-            time: 0,
-            startTime: null,
-          };
-        });
-
-        // Set active activities from backend with proper timezone handling
-        response.active_activities.forEach((activeActivity) => {
-          const activityName = Object.keys(activityTypeMapping).find(
-            (key) =>
-              activityTypeMapping[key as keyof typeof activityTypeMapping] ===
-              activeActivity.activity_type
-          );
-
-          if (activityName) {
-            // Senior approach: Handle timezone conversion for activities too
-            const serverStartTime = new Date(activeActivity.start_time);
-            const localCurrentTime = new Date();
-
-            // Get timezone offset
-            const timezoneOffset = localCurrentTime.getTimezoneOffset() * 60000;
-
-            // Convert server time to local time
-            const localStartTime = new Date(
-              serverStartTime.getTime() - timezoneOffset
-            );
-
-            // Calculate elapsed time using local times
-            const elapsedSeconds = Math.floor(
-              (localCurrentTime.getTime() - localStartTime.getTime()) / 1000
-            );
-
-            updatedActivities[activityName] = {
-              ...updatedActivities[activityName],
-              isActive: true,
-              time: Math.max(0, elapsedSeconds), // Calculate elapsed time
-              startTime: localStartTime,
-            };
-          }
-        });
-
-        setActivities(updatedActivities);
-      } else {
-        // If no active activities in database, reset all activities
-        setActivities({
-          Walking: { isActive: false, time: 0, startTime: null },
-          Waiting: { isActive: false, time: 0, startTime: null },
-          Assembly: { isActive: false, time: 0, startTime: null },
-          "Quality Task": { isActive: false, time: 0, startTime: null },
-        });
-      }
-    } catch (error) {
-      // console.error("Error getting active activities:", error);
-    } finally {
-      setIsSyncingActivities(false);
-    }
-  };
-
-  // Helper function to check for active activities
-  const getActiveActivitiesList = () => {
-    return Object.entries(activities)
-      .filter(([_, act]) => act.isActive)
-      .map(([name, _]) => name);
-  };
-
-  const handleWorkToggle = async () => {
-    if (isLoading) return;
-
-    if (isWorking) {
-      // Check if any activity is currently active
-      const activeActivities = getActiveActivitiesList();
-
-      if (activeActivities.length > 0) {
-        Alert.alert(
-          "Active Activities Found",
-          `You have ${activeActivities.length} active activity${
-            activeActivities.length > 1 ? "ies" : "y"
-          }: ${activeActivities.join(
-            ", "
-          )}\n\nPlease stop all activities before ending your work day.\n\nTap on each active activity button to stop it.`,
-          [{ text: "OK", style: "default" }]
-        );
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission needed', 'Please grant camera roll permissions to attach photos.');
         return;
       }
 
-      // Stop work - show confirmation
-      Alert.alert(
-        "End Work Day",
-        "Are you sure you want to end your work day?",
-        [
-          {
-            text: "Cancel",
-            style: "cancel",
-          },
-          {
-            text: "End Work",
-            style: "destructive",
-            onPress: async () => {
-              await endWork();
-            },
-          },
-        ]
-      );
-    } else {
-      // Start work directly without checking previous status
-      // This prevents state persistence issues
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.8,
+      });
 
-      // Start work - show confirmation with caution
-      Alert.alert(
-        "Start Work Day",
-        "Are you sure you want to start your work day?\n\n⚠️ Caution: Your activities will be monitored and logged. Please ensure you have proper authorization.",
-        [
-          {
-            text: "Cancel",
-            style: "cancel",
-          },
-          {
-            text: "Start Work",
-            style: "default",
-            onPress: async () => {
-              await startWork();
-            },
-          },
-        ]
-      );
+      if (!result.canceled && result.assets[0]) {
+        setPhotoFunction(result.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Error picking image:', error);
+      Alert.alert('Error', 'Failed to pick image. Please try again.');
     }
   };
 
-  const startWork = async () => {
+  // 🔥 NEW: Initialize workday status on component mount
+  useEffect(() => {
+    initializeWorkdayStatus();
+  }, []);
+
+  // 🔥 NEW: Timer effect for workday duration
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    
+    if (isWorkdayActive && workdayStartTime) {
+      interval = setInterval(() => {
+        const now = new Date();
+        const elapsed = Math.floor((now.getTime() - workdayStartTime.getTime()) / 1000);
+        setWorkdayDuration(elapsed);
+      }, 1000);
+    }
+
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [isWorkdayActive, workdayStartTime]);
+
+  // 🔥 NEW: Timer effect for activities
+  useEffect(() => {
+    const intervals: NodeJS.Timeout[] = [];
+
+    Object.entries(activities).forEach(([activityName, activity]) => {
+      if (activity.isActive && activity.startTime) {
+        const interval = setInterval(() => {
+          setActivities(prev => ({
+            ...prev,
+            [activityName]: {
+              ...prev[activityName],
+              time: Math.floor((new Date().getTime() - activity.startTime!.getTime()) / 1000)
+            }
+          }));
+        }, 1000);
+        intervals.push(interval);
+      }
+    });
+
+    return () => {
+      intervals.forEach(interval => clearInterval(interval));
+    };
+  }, [activities]);
+
+  // 🔥 NEW: Initialize workday status
+  const initializeWorkdayStatus = async () => {
+    try {
+      setIsInitializing(true);
+      const response = await workdayService.getCurrentWorkday();
+      
+      if (response.success && response.data?.workday) {
+        const workday = response.data.workday;
+        if (workday.status === 'active') {
+          setWorkdayId(workday.id);
+          setIsWorkdayActive(true);
+          setWorkdayStartTime(new Date(workday.start_time));
+          setWorkdayDuration(workday.duration_seconds || 0);
+        }
+      }
+    } catch (error) {
+      console.error('Error initializing workday status:', error);
+    } finally {
+      setIsInitializing(false);
+    }
+  };
+
+  // 🔥 NEW: Start workday
+  const startWorkday = async () => {
     try {
       setIsLoading(true);
-      const workTimesService = getWorkTimesService();
-      const response = await workTimesService.startWork();
-
-      if (response.success && response.data) {
-        const { start_work_time, work_date } = response.data;
-        setIsWorking(true);
-        setWorkTime(0);
-        setIsFreshStart(true); // Mark as fresh start
-        // Set start time to current time for fresh start
-        const currentStartTime = new Date();
-        setWorkStartTime(currentStartTime);
-
-        // Show success message with daily log information
-        const today = new Date().toLocaleDateString();
-        Alert.alert(
-          "Work Started Successfully! 🎯",
-          `Daily work log created for ${today}\n\nStart Time: ${new Date(
-            start_work_time
-          ).toLocaleTimeString()}\n\nYour work time is now being tracked.`,
-          [{ text: "OK", style: "default" }]
-        );
+      const startTime = new Date().toISOString();
+      const response = await workdayService.startWorkday(startTime);
+      
+      if (response.success && response.data?.workday) {
+        const workday = response.data.workday;
+        setWorkdayId(workday.id);
+        setIsWorkdayActive(true);
+        setWorkdayStartTime(new Date(workday.start_time));
+        setWorkdayDuration(0);
+        
+        Alert.alert("Work Started", "Your workday has begun!");
       } else {
-        console.error("Start work failed:", response);
-        Alert.alert(
-          "Error",
-          response.message || response.error || "Failed to start work"
-        );
+        Alert.alert("Error", response.error || "Failed to start workday");
       }
     } catch (error: any) {
-      console.error("Error starting work:", error);
-      Alert.alert("Error", "Failed to start work");
+      Alert.alert("Error", "Failed to start workday");
     } finally {
       setIsLoading(false);
     }
   };
 
-  const endWork = async () => {
+  // 🔥 NEW: End workday
+  const endWorkday = async () => {
+    if (!workdayId) {
+      Alert.alert("Error", "No active workday to end");
+      return;
+    }
+
     try {
       setIsLoading(true);
-      const workTimesService = getWorkTimesService();
-      const response = await workTimesService.endWork();
 
-      if (response.success && response.data) {
-        const {
-          duration_formatted,
-          work_date,
-          start_work_time,
-          end_work_time,
-        } = response.data;
-        setIsWorking(false);
-        setWorkTime(0);
-        setWorkStartTime(null);
-        setIsFreshStart(false);
+      // End current activity if any
+      if (currentActivity) {
+        await endCurrentActivity();
+      }
 
-        // Reset all activities
-        setActivities({
-          Walking: { isActive: false, time: 0, startTime: null },
-          Waiting: { isActive: false, time: 0, startTime: null },
-          Assembly: { isActive: false, time: 0, startTime: null },
-          "Quality Task": { isActive: false, time: 0, startTime: null },
+      // End workday
+      const endTime = new Date().toISOString();
+      const response = await workdayService.endWorkday(workdayId, endTime);
+      
+      if (response.success) {
+        // Fetch workday summary
+        const summaryResponse = await activityLogsService.getLogsByWorkday(workdayId);
+        setWorkdaySummary({
+          workday: response.data?.workday,
+          activities: summaryResponse.activities,
+          summary: summaryResponse.summary
         });
-
-        // Show detailed completion message
-        const today = new Date().toLocaleDateString();
-        const startTime = new Date(start_work_time).toLocaleTimeString();
-        const endTime = new Date(end_work_time).toLocaleTimeString();
-
-        Alert.alert(
-          "Work Session Completed! ✅",
-          `Daily work log updated for ${today}\n\nStart Time: ${startTime}\nEnd Time: ${endTime}\nTotal Duration: ${duration_formatted}\n\nYour work session has been saved.`,
-          [{ text: "OK", style: "default" }]
-        );
+        
+        // Reset states
+        setWorkdayId(null);
+        setIsWorkdayActive(false);
+        setWorkdayStartTime(null);
+        setWorkdayDuration(0);
+        setCurrentActivity(null);
+        setActivities(prev => {
+          const updated = { ...prev };
+          Object.keys(updated).forEach(key => {
+            updated[key] = { id: null, isActive: false, time: 0, startTime: null };
+          });
+          return updated;
+        });
+        
+        Alert.alert("Workday Ended", `Workday completed!\nTotal time: ${formatTime(workdayDuration)}`);
       } else {
-        Alert.alert(
-          "Error",
-          response.message || response.error || "Failed to end work"
-        );
+        Alert.alert("Error", response.error || "Failed to end workday");
       }
     } catch (error: any) {
-      console.error("Error ending work:", error);
-      Alert.alert("Error", "Failed to end work");
+      Alert.alert("Error", "Failed to end workday");
     } finally {
       setIsLoading(false);
     }
   };
 
+  // 🔥 NEW: End current activity
+  const endCurrentActivity = async () => {
+    if (!currentActivity) return;
+
+    const activity = activities[currentActivity];
+    if (!activity.isActive || !activity.id) return;
+
+    try {
+      const endTime = new Date().toISOString();
+      let reason: string | undefined;
+      let photo: string | undefined;
+
+      if (currentActivity === "Waiting") {
+        if (!waitingReason.trim()) {
+          Alert.alert("Reason Required", "Reason is required to stop Waiting activity.");
+          return;
+        }
+        reason = waitingReason;
+        photo = waitingPhoto || undefined;
+      } else if (currentActivity === "Pause") {
+        photo = pausePhoto || undefined;
+      }
+
+      await activitiesService.endActivity(activity.id, endTime, reason, photo);
+
+      // Reset activity state
+      setActivities(prev => ({
+        ...prev,
+        [currentActivity]: { id: null, isActive: false, time: 0, startTime: null }
+      }));
+
+      // Reset specific states
+      if (currentActivity === "Waiting") {
+        setWaitingReason("");
+        setWaitingPhoto(null);
+      } else if (currentActivity === "Pause") {
+        setPausePhoto(null);
+      }
+
+      setCurrentActivity(null);
+    } catch (error) {
+      console.error("Error ending activity:", error);
+      Alert.alert("Error", "Failed to end activity");
+    }
+  };
+
+  // 🔥 NEW: Handle activity press
   const handleActivityPress = async (activity: string) => {
-    if (!isWorking) {
+    if (!isWorkdayActive) {
       Alert.alert(
-        "Work Not Started",
-        "Please start your work day first to track activities."
+        "Workday Not Started",
+        "Please start your workday first to track activities."
       );
       return;
     }
 
-    const currentActivity = activities[activity];
-    const activityType =
-      activityTypeMapping[activity as keyof typeof activityTypeMapping];
+    if (!workdayId) {
+      Alert.alert("Error", "No active workday found");
+      return;
+    }
 
-    if (currentActivity.isActive) {
-      // Stop the activity
-      try {
-        setIsLoading(true);
+    const currentActivityState = activities[activity];
 
-        // Call the API to stop the activity
-        const response = await activityLogsService.stopActivity(activityType);
-
-        // Update local state
-        setActivities((prevActivities) => ({
-          ...prevActivities,
-          [activity]: {
-            ...prevActivities[activity],
-            isActive: false,
-            startTime: null,
-          },
-        }));
-
-        Alert.alert(
-          "Activity Stopped",
-          `${activity} activity has been stopped successfully.\nDuration: ${formatTime(
-            currentActivity.time
-          )}`,
-          [{ text: "OK", style: "default" }]
-        );
-      } catch (error: any) {
-        console.error("Error stopping activity:", error);
-        Alert.alert(
-          "Error",
-          error.response?.data?.message || "Failed to stop activity"
-        );
-      } finally {
-        setIsLoading(false);
-      }
+    if (currentActivityState.isActive) {
+      // End the activity
+      await endCurrentActivity();
     } else {
-      // Check if any other activity is active
-      const hasActiveActivity = Object.values(activities).some(
-        (act) => act.isActive
-      );
-
-      if (hasActiveActivity) {
-        Alert.alert(
-          "Activity Already Active",
-          "Please stop the current activity before starting a new one.",
-          [{ text: "OK", style: "default" }]
-        );
-        return;
-      }
-
       // Start the activity
       try {
         setIsLoading(true);
 
-        // Call the API to start the activity
-        const response = await activityLogsService.startActivity(activityType);
+        // End current activity if any
+        if (currentActivity) {
+          await endCurrentActivity();
+        }
 
-        // Update local state
-        setActivities((prevActivities) => ({
-          ...prevActivities,
-          [activity]: {
-            ...prevActivities[activity],
-            isActive: true,
-            time: 0,
-            startTime: new Date(),
-          },
-        }));
-
-        Alert.alert(
-          "Activity Started",
-          `${activity} activity has been started successfully.`,
-          [{ text: "OK", style: "default" }]
+        // Start new activity
+        const startTime = new Date().toISOString();
+        const response = await activitiesService.startActivity(
+          workdayId,
+          activityTypeMapping[activity as keyof typeof activityTypeMapping],
+          startTime
         );
 
-        // If it's a walking activity, start location tracking and navigate to tracking screen
-        if (activity === "Walking") {
-          activityTrackingService.startActivity(activityType, navigation);
+        if (response.success && response.data?.activity) {
+          const newActivity = response.data.activity;
+          
+          setActivities(prev => ({
+            ...prev,
+            [activity]: {
+              id: newActivity.id,
+              isActive: true,
+              time: 0,
+              startTime: new Date(newActivity.start_time)
+            }
+          }));
+
+          setCurrentActivity(activity);
+
+          // Start timer for this activity
+          activityTimerService.startTimer((elapsed) => {
+            setActivities(prev => ({
+              ...prev,
+              [activity]: {
+                ...prev[activity],
+                time: elapsed
+              }
+            }));
+          });
+
+          Alert.alert("Activity Started", `${activity} started successfully.`);
+        } else {
+          Alert.alert("Error", response.error || "Failed to start activity");
         }
       } catch (error: any) {
-        console.error("Error starting activity:", error);
-        Alert.alert(
-          "Error",
-          error.response?.data?.message || "Failed to start activity"
-        );
+        Alert.alert("Error", "Failed to start activity");
       } finally {
         setIsLoading(false);
       }
     }
   };
 
-  const getDailyLogs = async () => {
-    // Navigate to Analytics tab
-    navigation.navigate("Analytics");
+  // 🔥 NEW: Render activity button
+  const renderActivityButton = (activity: string, iconName: string, color: string) => (
+    <TouchableOpacity
+      style={[
+        styles.activityButton,
+        { backgroundColor: color },
+        !isWorkdayActive && styles.disabledButton,
+        activities[activity].isActive && styles.activeActivityButton,
+        isLoading && styles.loadingButton,
+      ]}
+      onPress={() => handleActivityPress(activity)}
+      disabled={!isWorkdayActive || isLoading}
+    >
+      <Icon
+        name={iconName}
+        type="ionicon"
+        color={isWorkdayActive ? WHITE : MEDIUM_GRAY}
+        size={moderateScale(24)}
+      />
+      <Text
+        style={[
+          styles.activityButtonText,
+          !isWorkdayActive && styles.disabledButtonText,
+        ]}
+      >
+        {activity}
+      </Text>
+      {activities[activity].isActive && (
+        <View style={styles.activeIndicator}>
+          <Icon
+            name="radio-button-on"
+            type="ionicon"
+            color={WHITE}
+            size={moderateScale(12)}
+          />
+        </View>
+      )}
+      {activities[activity].time > 0 && (
+        <Text style={styles.activityTimer}>
+          {formatTime(activities[activity].time)}
+        </Text>
+      )}
+    </TouchableOpacity>
+  );
+
+  // 🔥 NEW: Render Waiting UI
+  const renderWaitingUI = () => {
+    if (!activities.Waiting.isActive) return null;
+
+    return (
+      <View style={styles.specialActivityUIContainer}>
+        <Text style={styles.specialActivityTitle}>Waiting Activity</Text>
+        <TextInput
+          style={styles.reasonInput}
+          placeholder="Enter reason for waiting..."
+          placeholderTextColor={MEDIUM_GRAY}
+          value={waitingReason}
+          onChangeText={setWaitingReason}
+          multiline
+          numberOfLines={3}
+        />
+        
+        <TouchableOpacity
+          style={styles.attachPhotoButton}
+          onPress={() => handleImagePicker(setWaitingPhoto)}
+          disabled={isLoading}
+        >
+          <Icon
+            name="camera"
+            type="ionicon"
+            color={WHITE}
+            size={moderateScale(20)}
+          />
+          <Text style={styles.attachPhotoButtonText}>Attach Photo</Text>
+        </TouchableOpacity>
+
+        {waitingPhoto && (
+          <View style={styles.photoContainer}>
+            <Image source={{ uri: waitingPhoto }} style={styles.photoThumbnail} />
+            <TouchableOpacity
+              style={styles.removePhotoButton}
+              onPress={() => setWaitingPhoto(null)}
+            >
+              <Icon
+                name="close-circle"
+                type="ionicon"
+                color="#F44336"
+                size={moderateScale(20)}
+              />
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+    );
   };
 
-  const formatTime = (seconds: number) => {
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    const secs = seconds % 60;
-    return `${hours.toString().padStart(2, "0")}:${minutes
-      .toString()
-      .padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+  // 🔥 NEW: Render Pause UI
+  const renderPauseUI = () => {
+    if (!activities.Pause.isActive) return null;
+
+    return (
+      <View style={styles.specialActivityUIContainer}>
+        <Text style={styles.specialActivityTitle}>Pause Activity</Text>
+        
+        <TouchableOpacity
+          style={styles.attachPhotoButton}
+          onPress={() => handleImagePicker(setPausePhoto)}
+          disabled={isLoading}
+        >
+          <Icon
+            name="camera"
+            type="ionicon"
+            color={WHITE}
+            size={moderateScale(20)}
+          />
+          <Text style={styles.attachPhotoButtonText}>Attach Photo (Optional)</Text>
+        </TouchableOpacity>
+
+        {pausePhoto && (
+          <View style={styles.photoContainer}>
+            <Image source={{ uri: pausePhoto }} style={styles.photoThumbnail} />
+            <TouchableOpacity
+              style={styles.removePhotoButton}
+              onPress={() => setPausePhoto(null)}
+            >
+              <Icon
+                name="close-circle"
+                type="ionicon"
+                color="#F44336"
+                size={moderateScale(20)}
+              />
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+    );
   };
 
-  const displayName =
-    user?.first_name || user?.last_name
-      ? `${user?.first_name || ""} ${user?.last_name || ""}`.trim()
-      : user?.username || "User";
+  // 🔥 NEW: Render workday summary
+  const renderWorkdaySummary = () => {
+    if (!workdaySummary) return null;
+
+    return (
+      <View style={styles.summaryContainer}>
+        <Text style={styles.summaryTitle}>Workday Summary</Text>
+        <Text style={styles.summaryText}>
+          Total Activities: {workdaySummary.activities.length}
+        </Text>
+        <Text style={styles.summaryText}>
+          Total Duration: {workdaySummary.summary?.total_duration_formatted || "N/A"}
+        </Text>
+      </View>
+    );
+  };
 
   return (
     <SafeAreaView style={styles.container}>
       <CustomHeader />
       {isInitializing ? (
         <View style={styles.initializingContainer}>
-          <Text style={styles.initializingText}>Loading work status...</Text>
+          <ActivityIndicator size="large" color={PRIMARY_ORANGE} />
+          <Text style={styles.initializingText}>Loading workday status...</Text>
         </View>
       ) : (
         <ScrollView
           style={styles.scrollView}
           contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
         >
-          {/* Timer Section */}
+          {/* Workday Timer Section */}
           <View style={styles.timerSection}>
-            <Text style={styles.userNameText}>{displayName}</Text>
-            <Text style={styles.timerText}>{formatTime(workTime)}</Text>
-            <TouchableOpacity
-              style={[
-                styles.workButton,
-                isWorking && styles.stopButton,
-                isLoading && styles.loadingButton,
-              ]}
-              onPress={handleWorkToggle}
-              disabled={isLoading}
-            >
-              <Icon
-                name={isWorking ? "pause" : "play"}
-                type="ionicon"
-                color={WHITE}
-                size={moderateScale(20)}
-              />
-            </TouchableOpacity>
+            <Text style={styles.timerLabel}>Workday Time</Text>
+            <Text style={styles.timerText}>{formatTime(workdayDuration)}</Text>
+            
+            <View style={styles.workdayControls}>
+              {!isWorkdayActive ? (
+                <TouchableOpacity
+                  style={[styles.workdayButton, styles.startButton]}
+                  onPress={startWorkday}
+                  disabled={isLoading}
+                >
+                  <Icon
+                    name="play"
+                    type="ionicon"
+                    color={WHITE}
+                    size={moderateScale(20)}
+                  />
+                  <Text style={styles.workdayButtonText}>Start Workday</Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  style={[styles.workdayButton, styles.stopButton]}
+                  onPress={endWorkday}
+                  disabled={isLoading}
+                >
+                  <Icon
+                    name="stop"
+                    type="ionicon"
+                    color={WHITE}
+                    size={moderateScale(20)}
+                  />
+                  <Text style={styles.workdayButtonText}>End Workday</Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
 
-          {/* Active Activities Warning */}
-          {isWorking && getActiveActivitiesList().length > 0 && (
-            <View style={styles.activeActivitiesWarning}>
-              <Icon
-                name="warning"
-                type="ionicon"
-                color="#FF9500"
-                size={moderateScale(16)}
-              />
-              <Text style={styles.activeActivitiesWarningText}>
-                Stop all activities before ending work day
-              </Text>
-            </View>
-          )}
-
-          {/* Activity Buttons Grid */}
+          {/* Activity Grid */}
           <View style={styles.activityGrid}>
-            {/* Walking Button */}
-            <TouchableOpacity
-              style={[
-                styles.activityButton,
-                styles.walkingButton,
-                !isWorking && styles.disabledButton,
-                activities.Walking.isActive && styles.activeActivityButton,
-                isLoading && styles.loadingButton,
-              ]}
-              onPress={() => handleActivityPress("Walking")}
-              disabled={!isWorking || isLoading}
-            >
-              <Icon
-                name="pulse"
-                type="ionicon"
-                color={isWorking ? WHITE : MEDIUM_GRAY}
-                size={moderateScale(24)}
-              />
-              <Text
-                style={[
-                  styles.activityButtonText,
-                  !isWorking && styles.disabledButtonText,
-                ]}
-              >
-                Walking
-              </Text>
-              {activities.Walking.isActive && (
-                <View style={styles.activeIndicator}>
-                  <Icon
-                    name="radio-button-on"
-                    type="ionicon"
-                    color={WHITE}
-                    size={moderateScale(12)}
-                  />
-                </View>
-              )}
-            </TouchableOpacity>
-
-            {/* Waiting Button */}
-            <TouchableOpacity
-              style={[
-                styles.activityButton,
-                styles.waitingButton,
-                !isWorking && styles.disabledButton,
-                activities.Waiting.isActive && styles.activeActivityButton,
-                isLoading && styles.loadingButton,
-              ]}
-              onPress={() => handleActivityPress("Waiting")}
-              disabled={!isWorking || isLoading}
-            >
-              <Icon
-                name="time"
-                type="ionicon"
-                color={isWorking ? WHITE : MEDIUM_GRAY}
-                size={moderateScale(24)}
-              />
-              <Text
-                style={[
-                  styles.activityButtonText,
-                  !isWorking && styles.disabledButtonText,
-                ]}
-              >
-                Waiting
-              </Text>
-              {activities.Waiting.isActive && (
-                <View style={styles.activeIndicator}>
-                  <Icon
-                    name="radio-button-on"
-                    type="ionicon"
-                    color={WHITE}
-                    size={moderateScale(12)}
-                  />
-                </View>
-              )}
-            </TouchableOpacity>
-
-            {/* Assembly Button */}
-            <TouchableOpacity
-              style={[
-                styles.activityButton,
-                styles.assemblyButton,
-                !isWorking && styles.disabledButton,
-                activities.Assembly.isActive && styles.activeActivityButton,
-                isLoading && styles.loadingButton,
-              ]}
-              onPress={() => handleActivityPress("Assembly")}
-              disabled={!isWorking || isLoading}
-            >
-              <Icon
-                name="cube"
-                type="ionicon"
-                color={isWorking ? WHITE : MEDIUM_GRAY}
-                size={moderateScale(24)}
-              />
-              <Text
-                style={[
-                  styles.activityButtonText,
-                  !isWorking && styles.disabledButtonText,
-                ]}
-              >
-                Assembly
-              </Text>
-              {activities.Assembly.isActive && (
-                <View style={styles.activeIndicator}>
-                  <Icon
-                    name="radio-button-on"
-                    type="ionicon"
-                    color={WHITE}
-                    size={moderateScale(12)}
-                  />
-                </View>
-              )}
-            </TouchableOpacity>
-
-            {/* Quality Task Button */}
-            <TouchableOpacity
-              style={[
-                styles.activityButton,
-                styles.qualityButton,
-                !isWorking && styles.disabledButton,
-                activities["Quality Task"].isActive &&
-                  styles.activeActivityButton,
-                isLoading && styles.loadingButton,
-              ]}
-              onPress={() => handleActivityPress("Quality Task")}
-              disabled={!isWorking || isLoading}
-            >
-              <Icon
-                name="warning"
-                type="ionicon"
-                color={isWorking ? WHITE : MEDIUM_GRAY}
-                size={moderateScale(24)}
-              />
-              <Text
-                style={[
-                  styles.activityButtonText,
-                  !isWorking && styles.disabledButtonText,
-                ]}
-              >
-                Quality Task
-              </Text>
-              {activities["Quality Task"].isActive && (
-                <View style={styles.activeIndicator}>
-                  <Icon
-                    name="radio-button-on"
-                    type="ionicon"
-                    color={WHITE}
-                    size={moderateScale(12)}
-                  />
-                </View>
-              )}
-            </TouchableOpacity>
+            {renderActivityButton("Walking", "walk", "#4CAF50")}
+            {renderActivityButton("Waiting", "time", "#FF9800")}
+            {renderActivityButton("Assembly", "construct", "#2196F3")}
+            {renderActivityButton("Quality Task", "checkmark-circle", "#9C27B0")}
+            {renderActivityButton("Pause", "pause-circle", "#A569BD")}
           </View>
 
-          {/* Activity Timer Display */}
-          {Object.values(activities).some((activity) => activity.isActive) && (
-            <View style={styles.activityTimerSection}>
-              <Text style={styles.activityTimerTitle}>
-                Active Activity Timer
-              </Text>
-              {Object.entries(activities).map(
-                ([activityName, activity]) =>
-                  activity.isActive && (
-                    <View
-                      key={activityName}
-                      style={styles.activityTimerContainer}
-                    >
-                      <View style={styles.activityTimerHeader}>
-                        <Text style={styles.activityTimerName}>
-                          {activityName}
-                        </Text>
-                        <TouchableOpacity
-                          style={[
-                            styles.stopActivityButton,
-                            isLoading && styles.loadingButton,
-                          ]}
-                          onPress={() => handleActivityPress(activityName)}
-                          disabled={isLoading}
-                        >
-                          <Icon
-                            name="stop"
-                            type="ionicon"
-                            color={WHITE}
-                            size={moderateScale(16)}
-                          />
-                        </TouchableOpacity>
-                      </View>
-                      <Text style={styles.activityTimerText}>
-                        {formatTime(activity.time)}
-                      </Text>
-                    </View>
-                  )
-              )}
-            </View>
-          )}
+          {/* Special Activity UIs */}
+          {renderWaitingUI()}
+          {renderPauseUI()}
+
+          {/* Workday Summary */}
+          {renderWorkdaySummary()}
         </ScrollView>
       )}
     </SafeAreaView>
@@ -824,185 +625,214 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: WHITE,
+    backgroundColor: LIGHT_GRAY,
   },
   scrollView: {
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: horizontalScale(20),
-    paddingTop: verticalScale(20),
-    paddingBottom: verticalScale(30),
+    padding: horizontalScale(20),
+    paddingBottom: verticalScale(40),
   },
-  timerSection: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: LIGHT_GRAY,
-    borderRadius: moderateScale(12),
-    padding: verticalScale(15),
-    marginBottom: verticalScale(20),
-  },
-  userNameText: {
-    fontSize: moderateScale(16),
-    fontWeight: "600",
-    color: DARK_GRAY,
+  initializingContainer: {
     flex: 1,
-  },
-  timerText: {
-    fontSize: moderateScale(20),
-    fontWeight: "bold",
-    color: DARK_GRAY,
-    fontFamily: "monospace",
-    flex: 1,
-    textAlign: "center",
-  },
-  workButton: {
-    backgroundColor: PRIMARY_ORANGE,
-    width: moderateScale(44),
-    height: moderateScale(44),
-    borderRadius: moderateScale(22),
     justifyContent: "center",
     alignItems: "center",
   },
+  initializingText: {
+    fontSize: moderateScale(16),
+    color: DARK_GRAY,
+    marginTop: verticalScale(10),
+  },
+  timerSection: {
+    backgroundColor: WHITE,
+    borderRadius: moderateScale(12),
+    padding: horizontalScale(20),
+    marginBottom: verticalScale(20),
+    shadowColor: BLACK,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  timerLabel: {
+    fontSize: moderateScale(14),
+    color: DARK_GRAY,
+    textAlign: "center",
+    marginBottom: verticalScale(5),
+  },
+  timerText: {
+    fontSize: moderateScale(32),
+    fontWeight: "bold",
+    color: PRIMARY_ORANGE,
+    textAlign: "center",
+    marginBottom: verticalScale(20),
+  },
+  workdayControls: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  workdayButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: horizontalScale(20),
+    paddingVertical: verticalScale(12),
+    borderRadius: moderateScale(8),
+    minWidth: horizontalScale(150),
+    justifyContent: "center",
+  },
+  startButton: {
+    backgroundColor: "#4CAF50",
+  },
   stopButton: {
-    backgroundColor: "#FF3B30",
+    backgroundColor: "#F44336",
   },
-  loadingButton: {
-    backgroundColor: MEDIUM_GRAY,
+  workdayButtonText: {
+    color: WHITE,
+    fontSize: moderateScale(14),
+    fontWeight: "600",
+    marginLeft: horizontalScale(8),
   },
-
   activityGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "space-between",
-    marginBottom: verticalScale(25),
   },
   activityButton: {
-    width: horizontalScale(150),
-    height: verticalScale(120),
+    width: (horizontalScale(350) - horizontalScale(60)) / 2,
+    aspectRatio: 1,
+    backgroundColor: PRIMARY_ORANGE,
     borderRadius: moderateScale(12),
     justifyContent: "center",
     alignItems: "center",
     marginBottom: verticalScale(15),
-    elevation: 3,
     shadowColor: BLACK,
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
-    shadowRadius: 3.84,
+    shadowRadius: 4,
+    elevation: 3,
+    position: "relative",
   },
-  walkingButton: {
-    backgroundColor: "#007AFF", // Blue
+  disabledButton: {
+    backgroundColor: LIGHT_GRAY,
+    opacity: 0.6,
   },
-  waitingButton: {
-    backgroundColor: "#FFCC00", // Yellow
+  activeActivityButton: {
+    borderWidth: 3,
+    borderColor: WHITE,
   },
-  assemblyButton: {
-    backgroundColor: "#34C759", // Green
-  },
-  qualityButton: {
-    backgroundColor: "#FF2D92", // Pink/Magenta
+  loadingButton: {
+    opacity: 0.7,
   },
   activityButtonText: {
     color: WHITE,
     fontSize: moderateScale(14),
     fontWeight: "600",
-    marginTop: verticalScale(8),
     textAlign: "center",
-  },
-
-  disabledButton: {
-    opacity: 0.5,
+    marginTop: verticalScale(8),
   },
   disabledButtonText: {
     color: MEDIUM_GRAY,
-  },
-  activeActivityButton: {
-    borderWidth: 3,
-    borderColor: WHITE,
-    elevation: 5,
-    shadowOpacity: 0.3,
-    shadowRadius: 5,
   },
   activeIndicator: {
     position: "absolute",
     top: verticalScale(8),
     right: horizontalScale(8),
   },
-  activityTimerSection: {
-    backgroundColor: LIGHT_GRAY,
-    borderRadius: moderateScale(12),
-    padding: verticalScale(15),
-    marginBottom: verticalScale(20),
+  activityTimer: {
+    position: "absolute",
+    bottom: verticalScale(8),
+    fontSize: moderateScale(12),
+    color: WHITE,
+    fontWeight: "500",
   },
-  activityTimerTitle: {
+  specialActivityUIContainer: {
+    backgroundColor: WHITE,
+    borderRadius: moderateScale(12),
+    padding: horizontalScale(20),
+    marginTop: verticalScale(10),
+    shadowColor: BLACK,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  specialActivityTitle: {
     fontSize: moderateScale(16),
     fontWeight: "600",
     color: DARK_GRAY,
-    marginBottom: verticalScale(10),
+    marginBottom: verticalScale(15),
+    textAlign: "center",
   },
-  activityTimerContainer: {
-    backgroundColor: WHITE,
+  reasonInput: {
+    borderWidth: 1,
+    borderColor: MEDIUM_GRAY,
     borderRadius: moderateScale(8),
-    padding: verticalScale(12),
-    marginBottom: verticalScale(8),
+    padding: horizontalScale(12),
+    paddingVertical: verticalScale(10),
+    fontSize: moderateScale(14),
+    color: DARK_GRAY,
+    backgroundColor: LIGHT_GRAY,
+    marginBottom: verticalScale(15),
+    textAlignVertical: 'top',
   },
-  activityTimerHeader: {
+  attachPhotoButton: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: verticalScale(8),
+    justifyContent: "center",
+    backgroundColor: "#FF9800",
+    paddingHorizontal: horizontalScale(20),
+    paddingVertical: verticalScale(12),
+    borderRadius: moderateScale(8),
+    marginBottom: verticalScale(15),
   },
-  activityTimerName: {
+  attachPhotoButtonText: {
+    color: WHITE,
     fontSize: moderateScale(14),
     fontWeight: "600",
-    color: DARK_GRAY,
+    marginLeft: horizontalScale(8),
   },
-  stopActivityButton: {
-    backgroundColor: "#FF3B30",
-    width: moderateScale(28),
-    height: moderateScale(28),
-    borderRadius: moderateScale(14),
-    justifyContent: "center",
+  photoContainer: {
+    position: "relative",
     alignItems: "center",
   },
-  activityTimerText: {
+  photoThumbnail: {
+    width: horizontalScale(120),
+    height: verticalScale(90),
+    borderRadius: moderateScale(8),
+    borderWidth: 2,
+    borderColor: MEDIUM_GRAY,
+  },
+  removePhotoButton: {
+    position: "absolute",
+    top: -verticalScale(5),
+    right: horizontalScale(40),
+    backgroundColor: WHITE,
+    borderRadius: moderateScale(10),
+  },
+  summaryContainer: {
+    backgroundColor: WHITE,
+    borderRadius: moderateScale(12),
+    padding: horizontalScale(20),
+    marginTop: verticalScale(20),
+    shadowColor: BLACK,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  summaryTitle: {
     fontSize: moderateScale(18),
     fontWeight: "bold",
     color: DARK_GRAY,
-    fontFamily: "monospace",
+    marginBottom: verticalScale(10),
     textAlign: "center",
   },
-  activeActivitiesWarning: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFF3CD",
-    borderColor: "#FFEAA7",
-    borderWidth: 1,
-    borderRadius: moderateScale(8),
-    padding: verticalScale(12),
-    marginBottom: verticalScale(15),
-  },
-  activeActivitiesWarningText: {
+  summaryText: {
     fontSize: moderateScale(14),
-    fontWeight: "500",
-    color: "#856404",
-    marginLeft: horizontalScale(8),
-    flex: 1,
-  },
-  initializingContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: WHITE,
-  },
-  initializingText: {
-    fontSize: moderateScale(16),
     color: DARK_GRAY,
-    textAlign: "center",
+    marginBottom: verticalScale(5),
   },
 });
 

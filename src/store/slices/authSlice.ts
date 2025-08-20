@@ -31,6 +31,82 @@ const initialState: AuthState = {
   error: null,
 };
 
+// ✅ FIX: Added login async thunk to properly handle authentication
+export const login = createAsyncThunk(
+  "auth/login",
+  async (
+    credentials: { username: string; password: string },
+    { rejectWithValue }
+  ) => {
+    try {
+      const { getAuthService } = await import("@/services/Auth");
+      const authService = getAuthService();
+      const response = await authService.login(credentials);
+
+      if (response.success && response.data) {
+        // ✅ FIX: Validate tokens before storing
+        const { access_token, refresh_token, user } = response.data;
+        
+        if (access_token && refresh_token && user) {
+          // Store tokens in AsyncStorage
+          await AsyncStorage.setItem("access_token", access_token);
+          await AsyncStorage.setItem("refresh_token", refresh_token);
+          
+          // Return user data
+          return user;
+        } else {
+          return rejectWithValue("Invalid response: missing tokens or user data");
+        }
+      } else {
+        return rejectWithValue(response.message || "Login failed");
+      }
+    } catch (error: any) {
+      return rejectWithValue(error.message || "Login failed");
+    }
+  }
+);
+
+// ✅ FIX: Added register async thunk to properly handle registration
+export const register = createAsyncThunk(
+  "auth/register",
+  async (
+    userData: {
+      username: string;
+      email: string;
+      password: string;
+      first_name?: string;
+      last_name?: string;
+    },
+    { rejectWithValue }
+  ) => {
+    try {
+      const { getAuthService } = await import("@/services/Auth");
+      const authService = getAuthService();
+      const response = await authService.register(userData);
+
+      if (response.success && response.data) {
+        // ✅ FIX: Validate tokens before storing
+        const { access_token, refresh_token, user } = response.data;
+        
+        if (access_token && refresh_token && user) {
+          // Store tokens in AsyncStorage
+          await AsyncStorage.setItem("access_token", access_token);
+          await AsyncStorage.setItem("refresh_token", refresh_token);
+          
+          // Return user data
+          return user;
+        } else {
+          return rejectWithValue("Invalid response: missing tokens or user data");
+        }
+      } else {
+        return rejectWithValue(response.message || "Registration failed");
+      }
+    } catch (error: any) {
+      return rejectWithValue(error.message || "Registration failed");
+    }
+  }
+);
+
 // Get Profile API call
 export const getProfile = createAsyncThunk(
   "auth/getProfile",
@@ -157,6 +233,38 @@ const authSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
+      // ✅ FIX: Added login cases to properly set authentication state
+      .addCase(login.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(login.fulfilled, (state, action) => {
+        state.user = action.payload;
+        state.isAuthenticated = true;
+        state.loading = false;
+        state.error = null;
+      })
+      .addCase(login.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload as string;
+        state.isAuthenticated = false;
+      })
+      // ✅ FIX: Added register cases to properly set authentication state
+      .addCase(register.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(register.fulfilled, (state, action) => {
+        state.user = action.payload;
+        state.isAuthenticated = true;
+        state.loading = false;
+        state.error = null;
+      })
+      .addCase(register.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload as string;
+        state.isAuthenticated = false;
+      })
       .addCase(checkAuthStatus.pending, (state) => {
         state.loading = true;
       })

@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import * as React from "react";
+import { useEffect, useState } from "react";
 import { NavigationContainer } from "@react-navigation/native";
 import { createStackNavigator } from "@react-navigation/stack";
 import { RootStackParamList } from "./types";
@@ -23,8 +24,9 @@ import {
   MEDIUM_GRAY,
   LIGHT_GRAY,
   WHITE,
-} from "@colors";
-import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
+} from "@/constants/colors";
+import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const Stack = createStackNavigator<RootStackParamList>();
 
@@ -38,10 +40,22 @@ const RootNavigator: React.FC = () => {
   useEffect(() => {
     const initializeApp = async () => {
       try {
+        // ✅ FIX: Clear any invalid tokens on app start
+        const token = await AsyncStorage.getItem("access_token");
+        const refreshToken = await AsyncStorage.getItem("refresh_token");
+        
+        // If we have tokens but no user, clear them to force re-authentication
+        if ((token || refreshToken) && !user) {
+          console.log("Found tokens but no user, clearing tokens...");
+          await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
+        }
+        
         // Check authentication status on app launch
         await dispatch(checkAuthStatus()).unwrap();
       } catch (error) {
         console.error("Error during app initialization:", error);
+        // ✅ FIX: Clear tokens on initialization error
+        await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
       } finally {
         setIsInitializing(false);
       }
@@ -73,7 +87,7 @@ const RootNavigator: React.FC = () => {
     };
   }, [isAuthenticated, user, dispatch]);
 
-  // Show loading screen when checking auth status or initializing
+  // ✅ FIX: Show loading screen when checking auth status or initializing
   if (loading || isInitializing) {
     return (
       <View style={styles.loadingContainer}>
@@ -97,7 +111,8 @@ const RootNavigator: React.FC = () => {
   return (
     <NavigationContainer>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {isAuthenticated ? (
+        {/* ✅ FIX: Proper authentication check - show AuthNavigator if not authenticated */}
+        {isAuthenticated && user ? (
           <Stack.Screen name="Main" component={MainNavigator} />
         ) : (
           <Stack.Screen name="Auth" component={AuthNavigator} />

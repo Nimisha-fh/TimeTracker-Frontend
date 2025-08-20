@@ -8,7 +8,7 @@ import {
   MEDIUM_GRAY,
   LIGHT_GRAY,
   WHITE,
-} from "@colors";
+} from "@/constants/colors";
 
 const Stack = createStackNavigator<MainStackParamList>();
 

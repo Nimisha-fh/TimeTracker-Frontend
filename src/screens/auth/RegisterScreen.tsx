@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import * as React from "react";
+import { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -18,18 +19,18 @@ import {
   verticalScale,
   moderateScale,
   validatePassword,
-} from "@scaleUtils";
+} from "@/utils/scaleUtils";
 import {
   PRIMARY_ORANGE,
   DARK_GRAY,
   MEDIUM_GRAY,
   LIGHT_GRAY,
   WHITE,
-} from "@colors";
+} from "@/constants/colors";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { AuthStackParamList } from "@/navigation/types";
-import { useAppSelector } from "@/store/hooks";
-import { getAuthService } from "@/services/Auth";
+import { useAppSelector, useAppDispatch } from "@/store/hooks";
+import { register, clearError } from "@/store/slices/authSlice";
 
 type RegisterScreenNavigationProp = StackNavigationProp<
   AuthStackParamList,
@@ -41,6 +42,7 @@ interface RegisterScreenProps {
 }
 
 const RegisterScreen: React.FC<RegisterScreenProps> = ({ navigation }) => {
+  const dispatch = useAppDispatch();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -68,6 +70,18 @@ const RegisterScreen: React.FC<RegisterScreenProps> = ({ navigation }) => {
       hideSub.remove();
     };
   }, []);
+
+  // ✅ FIX: Clear error when component mounts
+  useEffect(() => {
+    dispatch(clearError());
+  }, [dispatch]);
+
+  // ✅ FIX: Show error alert when there's an error
+  useEffect(() => {
+    if (error) {
+      Alert.alert("Registration Failed", error);
+    }
+  }, [error]);
 
   const validateForm = () => {
     if (!username.trim()) {
@@ -119,24 +133,18 @@ const RegisterScreen: React.FC<RegisterScreenProps> = ({ navigation }) => {
     }
 
     try {
-      const authService = getAuthService();
-      const response = await authService.register({
+      // ✅ FIX: Use Redux register action instead of direct service call
+      await dispatch(register({
         username: username.trim(),
         email: email.trim(),
         password,
-      });
-
-      if (response.success) {
-        Alert.alert("Success", "Account created successfully!");
-        // Redux will automatically update and switch to main app
-      } else {
-        Alert.alert(
-          "Registration Failed",
-          response.message || "Please check your information and try again"
-        );
-      }
+      })).unwrap();
+      
+      // If successful, Redux will automatically update the state
+      // and the RootNavigator will switch to the main app
     } catch (error) {
-      Alert.alert("Error", "An unexpected error occurred. Please try again.");
+      // Error is already handled by the useEffect above
+      console.error("Registration error:", error);
     }
   };
 

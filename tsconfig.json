@@ -9,15 +9,14 @@
       "@colors": ["src/constants/colors"],
       "@assets": ["src/assets/*"],
       "@components": ["src/components/*"],
-      "@navigators": ["src/navigators/*"],
       "@screens": ["src/screens/*"],
       "@services": ["src/services/*"],
-      "@helpers": ["src/helpers/*"],
-      "@redux": ["src/redux/*"],
       "@utils": ["src/utils/*"],
-      "@scaleUtils": ["src/utils/scaleUtils"],
       "@navigation": ["src/navigation/*"],
-      "@context": ["src/context/*"]
+      "@context": ["src/context/*"],
+      "@providers": ["src/providers/*"],
+      "@store": ["src/store/*"],
+      "@constants": ["src/constants/*"]
     }
   }
 }

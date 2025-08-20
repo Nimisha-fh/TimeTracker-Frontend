@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from "react";
+import * as React from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -18,8 +19,8 @@ import {
   LIGHT_GRAY,
   WHITE,
   BLACK,
-} from "@colors";
-import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
+} from "@/constants/colors";
+import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
 import { activityTrackingService } from "@/services/ActivityTracking";
 import { useActivityLogsService } from "@/services/ActivityLogs";
 

@@ -1,4 +1,5 @@
-import React, { useEffect } from "react";
+import * as React from "react";
+import { useEffect } from "react";
 import {
   View,
   Text,
@@ -19,8 +20,8 @@ import {
   MEDIUM_GRAY,
   LIGHT_GRAY,
   WHITE,
-} from "@colors";
-import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
+} from "@/constants/colors";
+import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { logout } from "@/store/slices/authSlice";
 import { getAuthService } from "@/services/Auth";

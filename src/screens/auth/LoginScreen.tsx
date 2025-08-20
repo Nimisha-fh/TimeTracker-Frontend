@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import * as React from "react";
+import { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -14,12 +15,12 @@ import {
 } from "react-native";
 import { Input, Button } from "@rneui/themed";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
-import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, WHITE } from "@colors";
+import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
+import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, WHITE } from "@/constants/colors";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { AuthStackParamList } from "@/navigation/types";
-import { useAppSelector } from "@/store/hooks";
-import { getAuthService } from "@/services/Auth";
+import { useAppSelector, useAppDispatch } from "@/store/hooks";
+import { login, clearError } from "@/store/slices/authSlice";
 
 type LoginScreenNavigationProp = StackNavigationProp<
   AuthStackParamList,
@@ -31,6 +32,7 @@ interface LoginScreenProps {
 }
 
 const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
+  const dispatch = useAppDispatch();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -56,6 +58,18 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
     };
   }, []);
 
+  // ✅ FIX: Clear error when component mounts
+  useEffect(() => {
+    dispatch(clearError());
+  }, [dispatch]);
+
+  // ✅ FIX: Show error alert when there's an error
+  useEffect(() => {
+    if (error) {
+      Alert.alert("Login Failed", error);
+    }
+  }, [error]);
+
   const handleLogin = async () => {
     if (!username.trim() || !password.trim()) {
       Alert.alert("Error", "Please fill in all fields");
@@ -63,22 +77,17 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
     }
 
     try {
-      const authService = getAuthService();
-      const response = await authService.login({
+      // ✅ FIX: Use Redux login action instead of direct service call
+      await dispatch(login({
         username: username.trim(),
         password,
-      });
-
-      if (!response.success) {
-        Alert.alert(
-          "Login Failed",
-          response.message || "Please check your credentials and try again"
-        );
-      }
+      })).unwrap();
+      
       // If successful, Redux will automatically update the state
       // and the RootNavigator will switch to the main app
     } catch (error) {
-      Alert.alert("Error", "An unexpected error occurred. Please try again.");
+      // Error is already handled by the useEffect above
+      console.error("Login error:", error);
     }
   };
 
@@ -149,31 +158,24 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
             title={loading ? "Signing In..." : "Sign In"}
             onPress={handleLogin}
             disabled={loading}
-            buttonStyle={styles.button}
-            titleStyle={styles.buttonText}
-            loading={loading}
+            buttonStyle={styles.loginButton}
+            titleStyle={styles.loginButtonText}
           />
-
-          {/* Footer Section */}
-          {!isKeyboardVisible && (
-            <>
-              <TouchableOpacity
-                style={styles.forgotPassword}
-                onPress={() => navigation.navigate("ForgotPassword")}
-              >
-                <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
-              </TouchableOpacity>
-
-              <View style={styles.footerSection}>
-                <Text style={styles.footerText}>Don't have an account? </Text>
-                <TouchableOpacity
-                  onPress={() => navigation.navigate("Register")}
-                >
-                  <Text style={styles.signUpText}>Sign Up</Text>
-                </TouchableOpacity>
-              </View>
-            </>
-          )}
+          <TouchableOpacity
+            onPress={() => navigation.navigate("Register")}
+            style={styles.registerLink}
+          >
+            <Text style={styles.registerText}>
+              Don't have an account?{" "}
+              <Text style={styles.registerLinkText}>Sign Up</Text>
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => navigation.navigate("ForgotPassword")}
+            style={styles.forgotPasswordLink}
+          >
+            <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
+          </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -271,6 +273,40 @@ const styles = StyleSheet.create({
   buttonWrapper: {
     paddingHorizontal: horizontalScale(20),
     backgroundColor: WHITE,
+  },
+  loginButton: {
+    backgroundColor: PRIMARY_ORANGE,
+    borderRadius: moderateScale(12),
+    paddingVertical: verticalScale(15),
+    elevation: 3,
+    shadowColor: PRIMARY_ORANGE,
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+  },
+  loginButtonText: {
+    fontSize: moderateScale(16),
+    fontWeight: "600",
+  },
+  registerLink: {
+    alignItems: "center",
+    marginTop: verticalScale(10),
+  },
+  registerText: {
+    color: MEDIUM_GRAY,
+    fontSize: moderateScale(14),
+  },
+  registerLinkText: {
+    color: PRIMARY_ORANGE,
+    fontSize: moderateScale(14),
+    fontWeight: "600",
+  },
+  forgotPasswordLink: {
+    alignItems: "center",
+    marginTop: verticalScale(10),
   },
 });
 

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import * as React from "react";
+import { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -12,7 +13,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon } from "@rneui/themed";
 import CustomHeader from "@/components/CustomHeader";
-import { horizontalScale, verticalScale, moderateScale } from "@scaleUtils";
+import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
 import {
   PRIMARY_ORANGE,
   DARK_GRAY,
@@ -20,7 +21,7 @@ import {
   LIGHT_GRAY,
   WHITE,
   BLACK,
-} from "@colors";
+} from "@/constants/colors";
 import { getWorkTimesService, DailyWorkLog } from "@/services/WorkTimes";
 import { useActivityLogsService, ActivityLog } from "@/services/ActivityLogs";
 

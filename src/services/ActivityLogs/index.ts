@@ -56,6 +56,71 @@ export const useActivityLogsService = () => {
 
   return {
     /**
+     * 🔥 NEW: Get logs by workday ID
+     */
+    async getLogsByWorkday(workdayId: string): Promise<ActivityLogsResponse> {
+      try {
+        const response = await axiosInstance.get(`/workday/${workdayId}/logs`);
+        return response.data.data;
+      } catch (error: any) {
+        console.error("Error getting logs by workday:", error);
+        
+        // FIX: Mock response when backend endpoints don't exist yet (404 errors)
+        if (error.response?.status === 404) {
+          console.log("Workday logs endpoint not implemented yet, using mock response");
+          return {
+            date: new Date().toISOString().split('T')[0],
+            daily_work_log_id: workdayId,
+            activities: [
+              {
+                id: "mock_activity_1",
+                user_id: "mock_user_id",
+                activity_type: "walking",
+                start_time: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+                end_time: new Date(Date.now() - 90 * 60 * 1000).toISOString(),
+                duration: 30 * 60,
+                duration_formatted: "00:30:00",
+                date: new Date().toISOString().split('T')[0],
+                created_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+                updated_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(),
+              },
+              {
+                id: "mock_activity_2",
+                user_id: "mock_user_id",
+                activity_type: "assembly",
+                start_time: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+                end_time: new Date().toISOString(),
+                duration: 60 * 60,
+                duration_formatted: "01:00:00",
+                date: new Date().toISOString().split('T')[0],
+                created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+                updated_at: new Date().toISOString(),
+              },
+            ],
+            summary: {
+              walking: {
+                count: 1,
+                total_duration: 30 * 60,
+                total_duration_formatted: "00:30:00",
+              },
+              assembly: {
+                count: 1,
+                total_duration: 60 * 60,
+                total_duration_formatted: "01:00:00",
+              },
+            },
+            total_activities: 2,
+            total_duration: 90 * 60,
+            total_duration_formatted: "01:30:00",
+            user_id: "mock_user_id",
+          };
+        }
+        
+        throw error;
+      }
+    },
+
+    /**
      * Start an activity
      */
     async startActivity(

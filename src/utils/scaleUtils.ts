@@ -1,29 +1,35 @@
 import { Dimensions } from "react-native";
+
 const { width, height } = Dimensions.get("window");
 
 const guidelineBaseWidth = 350;
 const guidelineBaseHeight = 680;
 
-export const horizontalScale = (size) => (width / guidelineBaseWidth) * size;
-export const verticalScale = (size) => (height / guidelineBaseHeight) * size;
-export const moderateScale = (size, factor = 0.5) =>
+export const horizontalScale = (size: number): number => (width / guidelineBaseWidth) * size;
+export const verticalScale = (size: number): number => (height / guidelineBaseHeight) * size;
+export const moderateScale = (size: number, factor: number = 0.5): number =>
   size + (horizontalScale(size) - size) * factor;
 
 export const screenSize = Math.sqrt(width * height) / 100;
 
 //Provide percentage like 0 to 100
-export const screenWidth = (percentage) => {
+export const screenWidth = (percentage: number): number => {
   return (percentage / 100) * width;
 };
 
-export const validateMessage = (text) => {
+export const validateMessage = (text: string): boolean => {
   if (text.length >= 5 && text.length <= 250) {
     return true;
   }
   return false;
 };
 
-export const validatePassword = (oldPass, newPass, confirmPass) => {
+interface PasswordValidationResult {
+  status: boolean;
+  message: string;
+}
+
+export const validatePassword = (oldPass: string, newPass: string, confirmPass: string): PasswordValidationResult => {
   try {
     // Check if new password matches confirmation
     if (newPass !== confirmPass) {
@@ -80,5 +86,6 @@ export const validatePassword = (oldPass, newPass, confirmPass) => {
     return { status: true, message: "Password is valid" };
   } catch (err) {
     console.log("Error coming from validatePassword()", err);
+    return { status: false, message: "Validation error occurred" };
   }
 };

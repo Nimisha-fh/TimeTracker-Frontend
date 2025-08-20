@@ -1,4 +1,4 @@
-import React from "react";
+import * as React from "react";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BottomTabParamList } from "./types";
@@ -9,7 +9,7 @@ import {
   MEDIUM_GRAY,
   LIGHT_GRAY,
   WHITE,
-} from "@colors";
+} from "@/constants/colors";
 import MainAppScreen from "@/screens/MainAppScreen";
 import TrackingScreen from "@/screens/TrackingScreen";
 import AnalyticsScreen from "@/screens/AnalyticsScreen";

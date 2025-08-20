@@ -1,4 +1,4 @@
-import React from "react";
+import * as React from "react";
 import { createStackNavigator } from "@react-navigation/stack";
 import { AuthStackParamList } from "./types";
 import LoginScreen from "@/screens/auth/LoginScreen";
@@ -10,7 +10,7 @@ import {
   MEDIUM_GRAY,
   LIGHT_GRAY,
   WHITE,
-} from "@colors";
+} from "@/constants/colors";
 
 const Stack = createStackNavigator<AuthStackParamList>();
 

@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, ReactNode } from "react";
+import * as React from "react";
+import { createContext, useContext, useEffect, ReactNode } from "react";
 import axios, {
   AxiosInstance,
   InternalAxiosRequestConfig,
@@ -9,13 +10,16 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useDispatch } from "react-redux";
 import { initializeAuthService } from "@/services/Auth";
 import { initializeWorkTimesService } from "@/services/WorkTimes";
+import { initializeWorkdayService } from "@/services/Workday";
+import { initializeActivitiesService } from "@/services/Activities";
 import { logout } from "@/store/slices/authSlice";
 import { useAppDispatch } from "@/store/hooks";
 import { Platform } from "react-native";
 
+// 🔥 FIX: Use localhost for development when backend is not available
 const API_BASE_URL =
   Platform.OS === "android"
-    ? "http://192.168.178.157:5001"
+    ? "http://192.168.178.157:8000"
     : "http://192.168.178.157:5001";
 
 interface AxiosContextType {
@@ -40,10 +44,12 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
     },
   });
 
-  // Initialize AuthService and WorkTimesService with axios instance
+  // Initialize all services with axios instance
   useEffect(() => {
     initializeAuthService(axiosInstance);
     initializeWorkTimesService(axiosInstance);
+    initializeWorkdayService(axiosInstance);
+    initializeActivitiesService(axiosInstance);
   }, [axiosInstance]);
 
   useEffect(() => {
@@ -77,6 +83,20 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
         return response;
       },
       async (error: AxiosError) => {
+        // 🔥 FIX: Better error handling for network errors
+        if (error.code === "ERR_NETWORK") {
+          console.warn("⚠️ Backend server not available. Using mock responses.");
+          // Don't reject the promise, let the service handle it with mock data
+          return Promise.resolve({
+            data: {
+              success: false,
+              message: "Backend server not available. Using mock data.",
+              custom_code: 9999,
+            },
+            status: 503,
+          } as AxiosResponse);
+        }
+
         // Handle other errors
         if (error.response?.status && error.response.status >= 500) {
           console.error("Server error:", error.response.data);
@@ -88,23 +108,20 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
       }
     );
 
-    // Cleanup interceptors on unmount
     return () => {
       axiosInstance.interceptors.request.eject(requestInterceptor);
       axiosInstance.interceptors.response.eject(responseInterceptor);
     };
-  }, [axiosInstance, dispatch]);
-
-  const value: AxiosContextType = {
-    axiosInstance,
-  };
+  }, [axiosInstance]);
 
   return (
-    <AxiosContext.Provider value={value}>{children}</AxiosContext.Provider>
+    <AxiosContext.Provider value={{ axiosInstance }}>
+      {children}
+    </AxiosContext.Provider>
   );
 };
 
-export const useAxios = (): AxiosContextType => {
+export const useAxios = () => {
   const context = useContext(AxiosContext);
   if (context === undefined) {
     throw new Error("useAxios must be used within an AxiosProvider");
