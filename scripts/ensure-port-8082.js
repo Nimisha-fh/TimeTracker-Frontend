@@ -1,80 +1,78 @@
 #!/usr/bin/env node
 
-const { execSync } = require('child_process');
+const { exec } = require('child_process');
 const net = require('net');
 
-/**
- * 🔥 PORT 8082 ENFORCER: Ensures Metro bundler always runs on port 8082
- * This script kills any process using port 8082 before starting Metro
- */
-
-const PORT = 8082;
-
-function isPortInUse(port) {
+function checkPort(port) {
   return new Promise((resolve) => {
     const server = net.createServer();
     server.listen(port, () => {
       server.once('close', () => {
-        resolve(false);
+        resolve(true);
       });
       server.close();
     });
     server.on('error', () => {
-      resolve(true);
+      resolve(false);
     });
   });
 }
 
-function killProcessOnPort(port) {
-  try {
-    // Windows command to find and kill process on port
-    const findCmd = `netstat -ano | findstr :${port}`;
-    const output = execSync(findCmd, { encoding: 'utf8' });
+async function ensurePortAndStart() {
+  const port = 8082;
+  const isPortAvailable = await checkPort(port);
+  
+  if (!isPortAvailable) {
+    console.log(`Port ${port} is in use. Killing processes...`);
     
-    if (output.trim()) {
-      const lines = output.trim().split('\n');
-      for (const line of lines) {
-        if (line.includes('LISTENING')) {
+    // Kill processes on port 8082
+    exec(`netstat -ano | findstr :${port}`, (error, stdout) => {
+      if (stdout) {
+        const lines = stdout.split('\n');
+        lines.forEach(line => {
           const parts = line.trim().split(/\s+/);
-          const pid = parts[parts.length - 1];
-          
-          if (pid && !isNaN(pid)) {
-            console.log(`🔥 Killing process ${pid} using port ${port}...`);
-            execSync(`taskkill /PID ${pid} /F`, { stdio: 'ignore' });
-            console.log(`✅ Process ${pid} killed successfully`);
+          if (parts.length > 4) {
+            const pid = parts[4];
+            if (pid && pid !== 'PID') {
+              console.log(`Killing process ${pid}...`);
+              exec(`taskkill /PID ${pid} /F`, (killError) => {
+                if (killError) {
+                  console.log(`Failed to kill process ${pid}:`, killError.message);
+                } else {
+                  console.log(`Successfully killed process ${pid}`);
+                }
+              });
+            }
           }
-        }
+        });
       }
-    }
-  } catch (error) {
-    console.log(`ℹ️ No process found on port ${port} or already killed`);
+    });
+    
+    // Wait a bit then start Metro
+    setTimeout(() => {
+      console.log('Starting Metro bundler...');
+      exec('yarn start --port 8082', (error, stdout, stderr) => {
+        if (error) {
+          console.error('Error starting Metro:', error);
+          return;
+        }
+        console.log(stdout);
+        if (stderr) console.error(stderr);
+      });
+    }, 2000);
+  } else {
+    console.log(`Port ${port} is available. Starting Metro bundler...`);
+    exec('yarn start --port 8082', (error, stdout, stderr) => {
+      if (error) {
+        console.error('Error starting Metro:', error);
+        return;
+      }
+      console.log(stdout);
+      if (stderr) console.error(stderr);
+    });
   }
 }
 
-async function ensurePort8082() {
-  console.log(`🔍 Checking if port ${PORT} is available...`);
-  
-  const portInUse = await isPortInUse(PORT);
-  
-  if (portInUse) {
-    console.log(`⚠️ Port ${PORT} is in use. Attempting to kill the process...`);
-    killProcessOnPort(PORT);
-    
-    // Wait a moment for the process to be killed
-    await new Promise(resolve => setTimeout(resolve, 2000));
-    
-    // Check again
-    const stillInUse = await isPortInUse(PORT);
-    if (stillInUse) {
-      console.error(`❌ Failed to free port ${PORT}. Please manually kill the process.`);
-      process.exit(1);
-    }
-  }
-  
-  console.log(`✅ Port ${PORT} is available for Metro bundler`);
-}
-
-// Run the port check
-ensurePort8082().catch(console.error);
+ensurePortAndStart();
 
 
