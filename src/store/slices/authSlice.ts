@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { secureTokenStorage } from "@/utils/secureStorage";
 
 export interface UserData {
   id: string;
@@ -20,6 +20,7 @@ export interface UserData {
 export interface AuthState {
   user: UserData | null;
   isAuthenticated: boolean;
+  authReady: boolean; // 🔥 NEW: Auth readiness gate
   loading: boolean;
   error: string | null;
 }
@@ -27,6 +28,7 @@ export interface AuthState {
 const initialState: AuthState = {
   user: null,
   isAuthenticated: false,
+  authReady: false, // 🔥 NEW: False until token loaded & axios configured
   loading: false,
   error: null,
 };
@@ -35,7 +37,7 @@ const initialState: AuthState = {
 export const login = createAsyncThunk(
   "auth/login",
   async (
-    credentials: { username: string; password: string },
+    credentials: { username?: string; email?: string; password: string },
     { rejectWithValue }
   ) => {
     try {
@@ -48,9 +50,9 @@ export const login = createAsyncThunk(
         const { access_token, refresh_token, user } = response.data;
         
         if (access_token && refresh_token && user) {
-          // Store tokens in AsyncStorage
-          await AsyncStorage.setItem("access_token", access_token);
-          await AsyncStorage.setItem("refresh_token", refresh_token);
+          // 🔥 SECURITY: Store tokens in secure storage
+          await secureTokenStorage.setAccessToken(access_token);
+          await secureTokenStorage.setRefreshToken(refresh_token);
           
           // Return user data
           return user;
@@ -89,9 +91,9 @@ export const register = createAsyncThunk(
         const { access_token, refresh_token, user } = response.data;
         
         if (access_token && refresh_token && user) {
-          // Store tokens in AsyncStorage
-          await AsyncStorage.setItem("access_token", access_token);
-          await AsyncStorage.setItem("refresh_token", refresh_token);
+          // 🔥 SECURITY: Store tokens in secure storage
+          await secureTokenStorage.setAccessToken(access_token);
+          await secureTokenStorage.setRefreshToken(refresh_token);
           
           // Return user data
           return user;
@@ -162,8 +164,8 @@ export const checkAuthStatus = createAsyncThunk(
   "auth/checkStatus",
   async (_, { dispatch, rejectWithValue }) => {
     try {
-      const token = await AsyncStorage.getItem("access_token");
-      const refreshToken = await AsyncStorage.getItem("refresh_token");
+      const token = await secureTokenStorage.getAccessToken();
+      const refreshToken = await secureTokenStorage.getRefreshToken();
 
       if (!token) {
         return { isAuthenticated: false, user: null };
@@ -171,7 +173,7 @@ export const checkAuthStatus = createAsyncThunk(
 
       // Check if we have both tokens
       if (!refreshToken) {
-        await AsyncStorage.removeItem("access_token");
+        await secureTokenStorage.removeItem("access_token");
         return { isAuthenticated: false, user: null };
       }
 
@@ -188,13 +190,13 @@ export const checkAuthStatus = createAsyncThunk(
           return { isAuthenticated: true, user: refreshedProfile };
         } catch (refreshError) {
           // If refresh also fails, clear all tokens and require login
-          await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
+          await secureTokenStorage.clearTokens();
           return { isAuthenticated: false, user: null };
         }
       }
     } catch (error) {
       // Clear tokens on any error and require login
-      await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
+      await secureTokenStorage.clearTokens();
       return { isAuthenticated: false, user: null };
     }
   }
@@ -204,7 +206,7 @@ export const logout = createAsyncThunk(
   "auth/logout",
   async (_, { rejectWithValue }) => {
     try {
-      await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
+      await secureTokenStorage.clearTokens();
       return true;
     } catch (error) {
       return rejectWithValue("Failed to logout");
@@ -241,6 +243,7 @@ const authSlice = createSlice({
       .addCase(login.fulfilled, (state, action) => {
         state.user = action.payload;
         state.isAuthenticated = true;
+        state.authReady = true; // 🔥 Auth ready after successful login
         state.loading = false;
         state.error = null;
       })
@@ -257,6 +260,7 @@ const authSlice = createSlice({
       .addCase(register.fulfilled, (state, action) => {
         state.user = action.payload;
         state.isAuthenticated = true;
+        state.authReady = true; // 🔥 Auth ready after successful registration
         state.loading = false;
         state.error = null;
       })
@@ -271,10 +275,12 @@ const authSlice = createSlice({
       .addCase(checkAuthStatus.fulfilled, (state, action) => {
         state.isAuthenticated = action.payload.isAuthenticated;
         state.user = action.payload.user;
+        state.authReady = action.payload.isAuthenticated; // 🔥 Auth ready if token valid
         state.loading = false;
       })
       .addCase(checkAuthStatus.rejected, (state, action) => {
         state.loading = false;
+        state.authReady = false; // 🔥 Auth not ready if check failed
         state.error = action.payload as string;
       })
       .addCase(getProfile.pending, (state) => {
@@ -304,6 +310,7 @@ const authSlice = createSlice({
       .addCase(logout.fulfilled, (state) => {
         state.user = null;
         state.isAuthenticated = false;
+        state.authReady = false; // 🔥 Auth not ready after logout
         state.error = null;
       })
       .addCase(logout.rejected, (state, action) => {

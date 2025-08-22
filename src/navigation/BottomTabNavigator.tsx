@@ -9,16 +9,18 @@ import {
   MEDIUM_GRAY,
   LIGHT_GRAY,
   WHITE,
-} from "@/constants/colors";
-import MainAppScreen from "@/screens/MainAppScreen";
-import TrackingScreen from "@/screens/TrackingScreen";
-import AnalyticsScreen from "@/screens/AnalyticsScreen";
-import ProfileScreen from "@/screens/ProfileScreen";
+} from "../constants/colors";
+import MainAppScreen from "../screens/MainAppScreen";
+import TrackingScreen from "../screens/TrackingScreen";
+import AnalyticsScreen from "../screens/AnalyticsScreen";
+import SimpleTestScreen from "../screens/SimpleTestScreen";
 
 const Tab = createBottomTabNavigator<BottomTabParamList>();
 
 const BottomTabNavigator: React.FC = () => {
   const insets = useSafeAreaInsets();
+
+
 
   return (
     <Tab.Navigator
@@ -61,6 +63,12 @@ const BottomTabNavigator: React.FC = () => {
           fontWeight: "bold",
         },
       })}
+      screenListeners={({ navigation, route }) => ({
+        tabPress: (e) => {
+          // Default tab navigation behavior is sufficient
+          if (__DEV__) console.log(`🔍 [TAB] pressed: ${route.name}`);
+        },
+      })}
     >
       <Tab.Screen
         name="Activity"
@@ -85,10 +93,9 @@ const BottomTabNavigator: React.FC = () => {
       />
       <Tab.Screen
         name="Settings"
-        component={ProfileScreen}
+        component={SimpleTestScreen}
         options={{
           title: "Settings",
-          headerShown: false,
         }}
       />
     </Tab.Navigator>

@@ -1,4 +1,3 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AxiosInstance } from "axios";
 import { store } from "@/store";
 import {
@@ -7,9 +6,11 @@ import {
   setError,
   clearError,
 } from "@/store/slices/authSlice";
+import { secureTokenStorage } from "@/utils/secureStorage";
 
 export interface LoginRequest {
-  username: string;
+  username?: string;
+  email?: string;
   password: string;
 }
 
@@ -63,9 +64,16 @@ class AuthService {
       store.dispatch(setLoading(true));
       store.dispatch(clearError());
 
+      // 🔥 FIX: Determine if input is username or email
+      const isEmail = credentials.email?.includes('@') || credentials.username?.includes('@');
+      const loginPayload = isEmail 
+        ? { email: credentials.email || credentials.username, password: credentials.password }
+        : { username: credentials.username || credentials.email, password: credentials.password };
+
       const response = await this.axiosInstance.post(
         "/auth/login",
-        credentials
+        loginPayload,
+        { hasAuth: false } // Login endpoint should not require auth
       );
 
       // 🔥 FIX: Handle mock response when backend is not available
@@ -73,10 +81,13 @@ class AuthService {
         console.log("🔄 Using mock authentication for development");
         
         // Mock successful login for development
+        const mockUsername = credentials.username || credentials.email || "mock_user";
+        const mockEmail = credentials.email || `${mockUsername}@example.com`;
+        
         const mockUser = {
           id: "mock_user_123",
-          username: credentials.username,
-          email: `${credentials.username}@example.com`,
+          username: mockUsername,
+          email: mockEmail,
           first_name: "Mock",
           last_name: "User",
           role: "user",
@@ -137,10 +148,13 @@ class AuthService {
       if (error.code === "ERR_NETWORK" || error.message === "Network Error") {
         console.log("🔄 Backend not available, using mock authentication");
         
+        const mockUsername = credentials.username || credentials.email || "mock_user";
+        const mockEmail = credentials.email || `${mockUsername}@example.com`;
+        
         const mockUser = {
           id: "mock_user_123",
-          username: credentials.username,
-          email: `${credentials.username}@example.com`,
+          username: mockUsername,
+          email: mockEmail,
           first_name: "Mock",
           last_name: "User",
           role: "user",
@@ -199,7 +213,8 @@ class AuthService {
 
       const response = await this.axiosInstance.post(
         "/auth/register",
-        userData
+        userData,
+        { hasAuth: false } // Register endpoint should not require auth
       );
 
       // Handle backend response format
@@ -326,14 +341,13 @@ class AuthService {
         };
       }
 
+      // 🔥 FIX: Send refresh token in request body as per contract
       const response = await this.axiosInstance.post(
         "/auth/refresh",
-        {},
         {
-          headers: {
-            Authorization: `Bearer ${refreshToken}`,
-          },
-        }
+          refresh_token: refreshToken,
+        },
+        { hasAuth: false } // Refresh endpoint should not require auth (uses refresh token)
       );
 
       // Handle backend response format
@@ -374,18 +388,18 @@ class AuthService {
     }
   }
 
-  // Token management
+  // 🔥 SECURITY: Token management using secure storage
   async setTokens(accessToken: string, refreshToken: string): Promise<void> {
     try {
-      // ✅ FIX: Validate tokens before storing to prevent AsyncStorage errors
+      // ✅ FIX: Validate tokens before storing to prevent storage errors
       if (!accessToken || !refreshToken) {
-        console.warn("Attempted to store invalid tokens:", { accessToken, refreshToken });
+        console.warn("Attempted to store invalid tokens");
         return;
       }
       
       await Promise.all([
-        AsyncStorage.setItem("access_token", accessToken),
-        AsyncStorage.setItem("refresh_token", refreshToken),
+        secureTokenStorage.setAccessToken(accessToken),
+        secureTokenStorage.setRefreshToken(refreshToken),
       ]);
     } catch (error) {
       console.error("Error storing tokens:", error);
@@ -395,9 +409,7 @@ class AuthService {
 
   async getAccessToken(): Promise<string | null> {
     try {
-      const token = await AsyncStorage.getItem("access_token");
-
-      return token;
+      return await secureTokenStorage.getAccessToken();
     } catch (error) {
       console.error("Error getting access token:", error);
       return null;
@@ -406,9 +418,7 @@ class AuthService {
 
   async getRefreshToken(): Promise<string | null> {
     try {
-      const token = await AsyncStorage.getItem("refresh_token");
-
-      return token;
+      return await secureTokenStorage.getRefreshToken();
     } catch (error) {
       console.error("Error getting refresh token:", error);
       return null;
@@ -417,7 +427,7 @@ class AuthService {
 
   async setAccessToken(token: string): Promise<void> {
     try {
-      await AsyncStorage.setItem("access_token", token);
+      await secureTokenStorage.setAccessToken(token);
     } catch (error) {
       console.error("Error storing access token:", error);
       throw error;
@@ -426,7 +436,7 @@ class AuthService {
 
   async clearTokens(): Promise<void> {
     try {
-      await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
+      await secureTokenStorage.clearTokens();
     } catch (error) {
       console.error("Error clearing tokens:", error);
       // Don't throw error here as we want to clear tokens even if there's an error
@@ -435,9 +445,8 @@ class AuthService {
 
   async isAuthenticated(): Promise<boolean> {
     try {
-      const token = await this.getAccessToken();
-      const refreshToken = await this.getRefreshToken();
-      return !!(token && refreshToken);
+      const { hasAccessToken, hasRefreshToken } = await secureTokenStorage.hasTokens();
+      return hasAccessToken && hasRefreshToken;
     } catch (error) {
       console.error("Error checking authentication:", error);
       return false;
@@ -449,15 +458,7 @@ class AuthService {
     hasRefreshToken: boolean;
   }> {
     try {
-      const [accessToken, refreshToken] = await Promise.all([
-        this.getAccessToken(),
-        this.getRefreshToken(),
-      ]);
-
-      return {
-        hasAccessToken: !!accessToken,
-        hasRefreshToken: !!refreshToken,
-      };
+      return await secureTokenStorage.hasTokens();
     } catch (error) {
       console.error("Error checking token validity:", error);
       return { hasAccessToken: false, hasRefreshToken: false };

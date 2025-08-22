@@ -12,10 +12,30 @@
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
+
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow TimeTracker to use your location for activity tracking.",
+          "locationAlwaysPermission": "Allow TimeTracker to use your location in the background for continuous activity tracking."
+        }
+      ]
+    ],
+    "permissions": ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"],
     "ios": {
       "supportsTablet": true,
       "config": {
         "googleMapsApiKey": "AIzaSyBAztsIXonxMQ3DP70bFYgqClDw1QvCIp4"
+      },
+      "infoPlist": {
+        "UIBackgroundModes": ["location", "background-processing"],
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "TimeTracker needs location access to track your workday activities continuously.",
+        "NSLocationAlwaysUsageDescription": "TimeTracker needs background location access to track your workday activities even when the app is not active."
       }
     },
     "android": {
@@ -28,20 +48,26 @@
         "googleMaps": {
           "apiKey": "AIzaSyBAztsIXonxMQ3DP70bFYgqClDw1QvCIp4"
         }
+      },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "WAKE_LOCK"
+      ],
+      "networkSecurityConfig": {
+        "domain-config": [
+          {
+            "domain": "10.0.2.2",
+            "cleartextTrafficPermitted": true
+          },
+          {
+            "domain": "192.168.178.157",
+            "cleartextTrafficPermitted": true
+          }
+        ]
       }
-    },
-    "web": {
-      "favicon": "./assets/favicon.png"
-    },
-    "plugins": [
-      "expo-font",
-      [
-        "expo-location",
-        {
-          "locationAlwaysAndWhenInUsePermission": "Allow TimeTracker to use your location for activity tracking."
-        }
-      ]
-    ],
-    "permissions": ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"]
+    }
   }
 }

@@ -79,7 +79,7 @@ const RegisterScreen: React.FC<RegisterScreenProps> = ({ navigation }) => {
   // ✅ FIX: Show error alert when there's an error
   useEffect(() => {
     if (error) {
-      Alert.alert("Registration Failed", error);
+      Alert.alert("Registration Failed", String(error));
     }
   }, [error]);
 

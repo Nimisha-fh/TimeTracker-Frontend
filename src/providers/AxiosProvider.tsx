@@ -1,26 +1,31 @@
 import * as React from "react";
-import { createContext, useContext, useEffect, ReactNode } from "react";
+import { createContext, useContext, useEffect, ReactNode, useState } from "react";
 import axios, {
   AxiosInstance,
   InternalAxiosRequestConfig,
   AxiosResponse,
   AxiosError,
 } from "axios";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useDispatch } from "react-redux";
+import { store } from "@/store";
 import { initializeAuthService } from "@/services/Auth";
 import { initializeWorkTimesService } from "@/services/WorkTimes";
 import { initializeWorkdayService } from "@/services/Workday";
 import { initializeActivitiesService } from "@/services/Activities";
+import { initializeActivityLogsService } from "@/services/ActivityLogs";
+import { initializeTrackingService } from "@/services/Tracking";
+import { initializeUploadsService } from "@/services/Uploads";
+import { initializeSQLiteStorageService } from "@/services/SQLiteStorage";
 import { logout } from "@/store/slices/authSlice";
 import { useAppDispatch } from "@/store/hooks";
+import { secureTokenStorage } from "@/utils/secureStorage";
+import { clearSession } from "@/utils/sessionUtils";
 import { Platform } from "react-native";
 
-// 🔥 FIX: Use localhost for development when backend is not available
-const API_BASE_URL =
-  Platform.OS === "android"
-    ? "http://192.168.178.157:8000"
-    : "http://192.168.178.157:5001";
+// 🔥 ENHANCED: Use proper network mapping for development
+const API_BASE_URL = Platform.OS === "android"
+  ? "http://10.0.2.2:8000" // Android emulator mapping to localhost:8000
+  : "http://localhost:8000"; // iOS simulator can use localhost directly
 
 interface AxiosContextType {
   axiosInstance: AxiosInstance;
@@ -34,6 +39,9 @@ interface AxiosProviderProps {
 
 export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
   const dispatch = useAppDispatch();
+  
+  // 🔥 NEW: API call tracking for dev diagnostics
+  const [apiCalls, setApiCalls] = useState<Array<{method: string, url: string, status: number, timestamp: number}>>([]);
 
   // Create axios instance
   const axiosInstance = axios.create({
@@ -46,10 +54,36 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
 
   // Initialize all services with axios instance
   useEffect(() => {
-    initializeAuthService(axiosInstance);
-    initializeWorkTimesService(axiosInstance);
-    initializeWorkdayService(axiosInstance);
-    initializeActivitiesService(axiosInstance);
+    const initializeServices = async () => {
+      try {
+        // 🔥 NEW: Log runtime baseURL for debugging network issues
+        console.log(`🌐 [AXIOS] Shared Axios Instance BaseURL: ${axiosInstance.defaults.baseURL}`);
+        console.log(`🌐 [AXIOS] Platform: ${Platform.OS}`);
+        console.log(`🌐 [AXIOS] Network mapping: ${Platform.OS === 'android' ? '10.0.2.2 for emulator' : 'localhost/LAN IP'}`);
+        
+        initializeAuthService(axiosInstance);
+        initializeWorkTimesService(axiosInstance);
+        initializeWorkdayService(axiosInstance);
+        initializeActivitiesService(axiosInstance);
+        initializeActivityLogsService(axiosInstance);
+        initializeTrackingService(axiosInstance);
+        initializeUploadsService(axiosInstance);
+        
+        // Background tracking service removed
+        
+        // Initialize SQLite storage service
+        try {
+          const sqliteStorageService = initializeSQLiteStorageService();
+          await sqliteStorageService.initialize();
+        } catch (error) {
+          if (__DEV__) console.warn('🔍 [DEV] SQLite storage initialization failed:', error);
+        }
+      } catch (error) {
+        if (__DEV__) console.error('🔍 [DEV] Service initialization error:', error);
+      }
+    };
+
+    initializeServices();
   }, [axiosInstance]);
 
   useEffect(() => {
@@ -62,9 +96,14 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
             return config;
           }
 
-          const token = await AsyncStorage.getItem("access_token");
+          const token = await secureTokenStorage.getAccessToken();
           if (token && config.headers) {
             config.headers.Authorization = `Bearer ${token}`;
+            if (__DEV__) {
+              console.log(`[API→] ${config.method?.toUpperCase()} ${config.url} (hasAuth=true)`);
+            }
+          } else if (__DEV__) {
+            console.log(`[API→] ${config.method?.toUpperCase()} ${config.url} (hasAuth=false)`);
           }
         } catch (error) {
           console.error("Error getting token for request:", error);
@@ -77,12 +116,106 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
       }
     );
 
-    // Response interceptor
+    // Response interceptor with automatic token refresh
     const responseInterceptor = axiosInstance.interceptors.response.use(
       (response: AxiosResponse) => {
+        // 🔥 NEW: Track API calls for dev diagnostics
+        if (__DEV__) {
+          const call = {
+            method: response.config.method?.toUpperCase() || 'GET',
+            url: response.config.url || '',
+            status: response.status,
+            timestamp: Date.now()
+          };
+          setApiCalls(prev => {
+            const newCalls = [call, ...prev.slice(0, 4)]; // Keep last 5 calls
+            return newCalls;
+          });
+          console.log(`[API] ${call.method} ${call.url} → ${call.status}`);
+        }
         return response;
       },
       async (error: AxiosError) => {
+        // 🔥 NEW: Track API call errors for dev diagnostics
+        if (__DEV__ && error.config) {
+          const call = {
+            method: error.config.method?.toUpperCase() || 'GET',
+            url: error.config.url || '',
+            status: error.response?.status || 0,
+            timestamp: Date.now()
+          };
+          setApiCalls(prev => {
+            const newCalls = [call, ...prev.slice(0, 4)]; // Keep last 5 calls
+            return newCalls;
+          });
+          console.log(`[API] ${call.method} ${call.url} → ${call.status} (ERROR)`);
+        }
+        
+        const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+
+        // 🔥 ENHANCED: Handle 401 and 403 errors with automatic token refresh + auth readiness guard
+        if ((error.response?.status === 401 || error.response?.status === 403) && !originalRequest._retry) {
+          originalRequest._retry = true;
+
+          // 🔥 AUTH READINESS GUARD: Don't auto-logout on first 401 during boot
+          const authState = store.getState().auth;
+          if (!authState.authReady) {
+            if (__DEV__) console.log("Ignoring 401 during boot - authReady=false");
+            return Promise.reject(error);
+          }
+
+          try {
+            // Don't refresh if this is already a refresh request
+            if (originalRequest.url === "/auth/refresh") {
+              console.log("Refresh token failed, logging out user");
+              dispatch(logout());
+              return Promise.reject(error);
+            }
+
+            console.log("Access token expired, attempting refresh...");
+            
+            // Get refresh token
+            const refreshToken = await secureTokenStorage.getRefreshToken();
+            if (!refreshToken) {
+              console.log("No refresh token available, logging out user");
+              dispatch(logout());
+              return Promise.reject(error);
+            }
+
+            // Attempt to refresh the token
+            const refreshResponse = await axiosInstance.post("/auth/refresh", {
+              refresh_token: refreshToken,
+            });
+
+            if (refreshResponse.data.success && refreshResponse.data.data?.access_token) {
+              const newAccessToken = refreshResponse.data.data.access_token;
+              
+              // Store new access token
+              await secureTokenStorage.setAccessToken(newAccessToken);
+              
+              // Update the original request with new token
+              if (originalRequest.headers) {
+                originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+              }
+
+              console.log("Token refreshed successfully, retrying original request");
+              
+              // Retry the original request with new token
+              return axiosInstance(originalRequest);
+            } else {
+              if (__DEV__) console.log("🔍 [DEV] Token refresh failed → logout util called");
+              await clearSession();
+              dispatch(logout());
+              return Promise.reject(error);
+            }
+          } catch (refreshError) {
+            if (__DEV__) console.error("🔍 [DEV] Token refresh error → logout util called:", refreshError);
+            await clearSession();
+            dispatch(logout());
+            return Promise.reject(error);
+          }
+        }
+
         // 🔥 FIX: Better error handling for network errors
         if (error.code === "ERR_NETWORK") {
           console.warn("⚠️ Backend server not available. Using mock responses.");

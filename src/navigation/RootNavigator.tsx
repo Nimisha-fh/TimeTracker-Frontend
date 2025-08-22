@@ -5,11 +5,11 @@ import { createStackNavigator } from "@react-navigation/stack";
 import { RootStackParamList } from "./types";
 import AuthNavigator from "./AuthNavigator";
 import MainNavigator from "./MainNavigator";
-import { useAppSelector, useAppDispatch } from "@/store/hooks";
+import { useAppSelector, useAppDispatch } from "../store/hooks";
 import {
   checkAuthStatus,
   refreshTokenAndGetProfile,
-} from "@/store/slices/authSlice";
+} from "../store/slices/authSlice";
 import {
   View,
   Text,
@@ -24,9 +24,10 @@ import {
   MEDIUM_GRAY,
   LIGHT_GRAY,
   WHITE,
-} from "@/constants/colors";
-import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
+} from "../constants/colors";
+import { horizontalScale, verticalScale, moderateScale } from "../utils/scaleUtils";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getSharedTimerService } from "../services/SharedTimer";
 
 const Stack = createStackNavigator<RootStackParamList>();
 
@@ -40,28 +41,61 @@ const RootNavigator: React.FC = () => {
   useEffect(() => {
     const initializeApp = async () => {
       try {
-        // ✅ FIX: Clear any invalid tokens on app start
+        if (__DEV__) console.log("🔍 [DEV] App initialization started...");
+        
+        // 🔥 STEP 1: Stop shared timer and clear any in-memory workday state BEFORE protected fetches
+        const sharedTimerService = getSharedTimerService();
+        sharedTimerService.hardReset();
+        if (__DEV__) console.log("🔍 [DEV] Shared timer hard reset on app boot completed");
+        
+        // ✅ FIX: Check for stored access token first
         const token = await AsyncStorage.getItem("access_token");
         const refreshToken = await AsyncStorage.getItem("refresh_token");
         
-        // If we have tokens but no user, clear them to force re-authentication
-        if ((token || refreshToken) && !user) {
-          console.log("Found tokens but no user, clearing tokens...");
-          await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
+        if (!token || !refreshToken) {
+          // No tokens, user needs to authenticate
+          if (__DEV__) console.log("🔍 [DEV] No tokens found, user needs to authenticate");
+          setIsInitializing(false);
+          return;
         }
         
-        // Check authentication status on app launch
-        await dispatch(checkAuthStatus()).unwrap();
+        if (__DEV__) console.log("🔍 [DEV] Tokens found, validating with GET /auth/profile...");
+        
+        // ✅ FIX: Validate token with GET /auth/profile
+        const authResult = await dispatch(checkAuthStatus()).unwrap();
+        
+        if (authResult.isAuthenticated && authResult.user) {
+          if (__DEV__) console.log("🔍 [DEV] Token valid, user authenticated →", authResult.user.username);
+        } else {
+          if (__DEV__) console.log("🔍 [DEV] Token invalid, redirecting to auth");
+        }
+        
       } catch (error) {
-        console.error("Error during app initialization:", error);
-        // ✅ FIX: Clear tokens on initialization error
-        await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
+        if (__DEV__) console.error("🔍 [DEV] Auth validation error:", error);
+        
+        // ✅ FIX: Clear invalid tokens on error
+        try {
+          await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
+          if (__DEV__) console.log("🔍 [DEV] Cleared invalid tokens");
+        } catch (clearError) {
+          if (__DEV__) console.warn("🔍 [DEV] Failed to clear tokens:", clearError);
+        }
       } finally {
         setIsInitializing(false);
       }
     };
 
+    // Add timeout to prevent infinite loading
+    const timeoutId = setTimeout(() => {
+      if (isInitializing) {
+        if (__DEV__) console.warn("🔍 [DEV] App initialization timeout, forcing completion");
+        setIsInitializing(false);
+      }
+    }, 10000); // 10 second timeout
+
     initializeApp();
+
+    return () => clearTimeout(timeoutId);
   }, [dispatch]);
 
   // Handle app state changes to refresh tokens when app becomes active
@@ -71,7 +105,7 @@ const RootNavigator: React.FC = () => {
         // Only refresh if we've been away for a while (optional optimization)
         // For now, let's refresh every time to ensure tokens are valid
         dispatch(refreshTokenAndGetProfile()).catch((error) => {
-          console.warn("Token refresh failed on app state change:", error);
+          if (__DEV__) console.warn("🔍 [DEV] Token refresh failed on app state change:", error);
           // Don't logout immediately, let the user continue with current session
         });
       }
@@ -108,13 +142,17 @@ const RootNavigator: React.FC = () => {
     );
   }
 
+
+
   return (
     <NavigationContainer>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {/* ✅ FIX: Proper authentication check - show AuthNavigator if not authenticated */}
+        {/* ✅ FIX: Explicit authentication flow based on token validation */}
         {isAuthenticated && user ? (
+          // ✅ Token valid → navigate to MainAppScreen
           <Stack.Screen name="Main" component={MainNavigator} />
         ) : (
+          // ❌ Token missing/invalid → navigate to AuthStack (Login/Register)
           <Stack.Screen name="Auth" component={AuthNavigator} />
         )}
       </Stack.Navigator>

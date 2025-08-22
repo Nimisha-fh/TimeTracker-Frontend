@@ -9,8 +9,10 @@ import {
   RefreshControl,
   Alert,
   Modal,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useFocusEffect } from "@react-navigation/native";
 import { Icon } from "@rneui/themed";
 import CustomHeader from "@/components/CustomHeader";
 import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
@@ -22,131 +24,87 @@ import {
   WHITE,
   BLACK,
 } from "@/constants/colors";
-import { getWorkTimesService, DailyWorkLog } from "@/services/WorkTimes";
-import { useActivityLogsService, ActivityLog } from "@/services/ActivityLogs";
-
-// Using ActivityLog from the service instead of custom Activity interface
+import { useActivityLogsService, DayLogsResponse } from "@/services/ActivityLogs";
+import { 
+  epochToBerlinDate, 
+  epochToBerlinTime, 
+  formatDuration, 
+  getTodayBerlinDate,
+  epochToBerlinDateWithDay 
+} from "@/utils/timeUtils";
+import { devReport } from "@/utils/devReport";
+import DevFAB from "@/components/DevFAB";
 
 const AnalyticsScreen: React.FC = () => {
-  const [workLogs, setWorkLogs] = useState<DailyWorkLog[]>([]);
-  const [selectedDayActivities, setSelectedDayActivities] = useState<
-    ActivityLog[]
-  >([]);
-  const [selectedDay, setSelectedDay] = useState<DailyWorkLog | null>(null);
+  const [dayLogs, setDayLogs] = useState<DayLogsResponse | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string>(getTodayBerlinDate());
   const [isLoading, setIsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [showActivityModal, setShowActivityModal] = useState(false);
-  const [isLoadingActivities, setIsLoadingActivities] = useState(false);
+  const [selectedActivity, setSelectedActivity] = useState<any>(null);
 
   const activityLogsService = useActivityLogsService();
 
   useEffect(() => {
-    fetchWorkLogs();
-  }, []);
+    fetchDayLogs();
+  }, [selectedDate]);
 
-  const fetchWorkLogs = async () => {
+  // 🔥 NEW: Fetch data when screen comes into focus
+  useFocusEffect(
+    React.useCallback(() => {
+      fetchDayLogs();
+    }, [selectedDate])
+  );
+
+  const fetchDayLogs = async () => {
     try {
       setIsLoading(true);
-      const workTimesService = getWorkTimesService();
-      const response = await workTimesService.getDailyLogs(30); // Get last 30 days
-
-      if (response.success && response.data) {
-        const { logs } = response.data;
-        setWorkLogs(logs);
+      const response = await activityLogsService.getLogsByDate(selectedDate, 'Europe/Berlin');
+      setDayLogs(response);
+    } catch (error: any) {
+      console.error("Error getting day logs:", error);
+      
+      // 🔥 ENHANCED: Handle network errors gracefully
+      if (error?.message?.includes('Network Error') || !error?.response) {
+        Alert.alert(
+          "Network Issue", 
+          "Unable to connect to server. Please check your internet connection and try again.",
+          [{ text: "OK" }]
+        );
+      } else if (error?.response?.status === 401) {
+        Alert.alert(
+          "Authentication Error", 
+          "Your session has expired. Please log in again.",
+          [{ text: "OK" }]
+        );
       } else {
-        console.error("Failed to get daily logs:", response);
-        Alert.alert("Error", "Failed to load work history");
+        Alert.alert(
+          "Error", 
+          "Failed to load day analytics. Please try again later.",
+          [{ text: "OK" }]
+        );
       }
-    } catch (error) {
-      console.error("Error getting daily logs:", error);
-      Alert.alert("Error", "Failed to load work history");
     } finally {
       setIsLoading(false);
     }
   };
 
-  const fetchDayActivities = async (workLog: DailyWorkLog) => {
-    try {
-      setIsLoadingActivities(true);
-
-      // Try to get activities by daily work log ID first
-      try {
-        const response = await activityLogsService.getActivitiesByDailyWorkLog(
-          workLog.id
-        );
-
-        if (response.activities && response.activities.length > 0) {
-          setSelectedDayActivities(response.activities);
-          return;
-        }
-      } catch (error) {
-        // No activities found by work log ID, trying by date...
-      }
-
-      // Fallback to date-based search
-      const dateObj = new Date(workLog.work_date);
-      const formattedDate = dateObj.toISOString().split("T")[0];
-
-      const response = await activityLogsService.getActivitiesByDate(
-        formattedDate
-      );
-
-      if (response.activities && response.activities.length > 0) {
-        setSelectedDayActivities(response.activities);
-      } else {
-        setSelectedDayActivities([]);
-      }
-    } catch (error) {
-      console.error("Error fetching day activities:", error);
-      console.error("Error details:", JSON.stringify(error, null, 2));
-      Alert.alert("Error", "Failed to load day activities");
-      setSelectedDayActivities([]);
-    } finally {
-      setIsLoadingActivities(false);
-    }
-  };
-
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchWorkLogs();
+    await fetchDayLogs();
     setRefreshing(false);
   };
 
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+  const handleDateChange = (newDate: string) => {
+    if (__DEV__) {
+      devReport.trackUiAction("AnalyticsScreen", "Date Change", "handleDateChange");
+    }
+    setSelectedDate(newDate);
   };
 
-  const formatTime = (timeString: string) => {
-    const date = new Date(timeString);
-    return date.toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-
-  const formatDuration = (seconds?: number) => {
-    if (!seconds) return "N/A";
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    return `${hours}h ${minutes}m`;
-  };
-
-  const getStatusColor = (log: DailyWorkLog) => {
-    if (!log.end_time) return "#FF9500"; // Orange for in progress
-    if (log.end_time) return "#34C759"; // Green for completed
-    return MEDIUM_GRAY; // Gray for unknown
-  };
-
-  const getStatusText = (log: DailyWorkLog) => {
-    if (!log.end_time) return "In Progress";
-    if (log.end_time) return "Completed";
-    return "Unknown";
+  const handleActivityPress = (activity: any) => {
+    setSelectedActivity(activity);
+    setShowActivityModal(true);
   };
 
   const getActivityIcon = (activityType: string) => {
@@ -206,88 +164,102 @@ const AnalyticsScreen: React.FC = () => {
     }
   };
 
-  const handleDayPress = async (log: DailyWorkLog) => {
-    setSelectedDay(log);
-    await fetchDayActivities(log);
-    setShowActivityModal(true);
-  };
-
-  const renderWorkLog = (log: DailyWorkLog, index: number) => (
-    <TouchableOpacity
-      key={log.id}
-      style={styles.logItem}
-      onPress={() => handleDayPress(log)}
-      activeOpacity={0.7}
-    >
-      <View style={styles.logHeader}>
-        <Text style={styles.logDate}>{formatDate(log.work_date)}</Text>
-        <View
-          style={[styles.statusBadge, { backgroundColor: getStatusColor(log) }]}
-        >
-          <Text style={styles.statusText}>{getStatusText(log)}</Text>
-        </View>
-      </View>
-
-      <View style={styles.logDetails}>
-        <View style={styles.timeRow}>
-          <Icon
-            name="time-outline"
-            type="ionicon"
-            size={16}
-            color={MEDIUM_GRAY}
-          />
-          <Text style={styles.timeText}>
-            {log.start_time ? formatTime(log.start_time) : "N/A"} -{" "}
-            {log.end_time ? formatTime(log.end_time) : "Ongoing"}
-          </Text>
-        </View>
-
-        <View style={styles.durationRow}>
-          <Icon
-            name="timer-outline"
-            type="ionicon"
-            size={16}
-            color={PRIMARY_ORANGE}
-          />
-          <Text style={styles.durationText}>{log.duration_formatted}</Text>
-        </View>
-
-        <View style={styles.activityHint}>
-          <Icon
-            name="list-outline"
-            type="ionicon"
-            size={14}
-            color={MEDIUM_GRAY}
-          />
-          <Text style={styles.activityHintText}>Tap to view activities</Text>
-        </View>
-      </View>
-    </TouchableOpacity>
+  const renderDatePicker = () => (
+    <View style={styles.datePickerContainer}>
+      <Text style={styles.datePickerLabel}>Select Date:</Text>
+      <TouchableOpacity
+        style={styles.datePickerButton}
+        onPress={() => {
+          // Simple date picker - in a real app, you'd use a proper date picker
+          const today = getTodayBerlinDate();
+          const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+          const yesterdayStr = yesterday.toISOString().split('T')[0];
+          
+          Alert.alert(
+            "Select Date",
+            "Choose a date to view analytics",
+            [
+              { text: "Cancel", style: "cancel" },
+              { 
+                text: "Today", 
+                onPress: () => handleDateChange(today) 
+              },
+              { 
+                text: "Yesterday", 
+                onPress: () => handleDateChange(yesterdayStr) 
+              },
+            ]
+          );
+        }}
+      >
+        <Text style={styles.datePickerText}>
+          {epochToBerlinDateWithDay(new Date(selectedDate + 'T00:00:00').getTime())}
+        </Text>
+        <Icon name="calendar-outline" type="ionicon" size={20} color={PRIMARY_ORANGE} />
+      </TouchableOpacity>
+    </View>
   );
 
-  const renderActivity = (activity: ActivityLog, index: number) => (
-    <View key={activity.id} style={styles.activityItem}>
+  const renderWorkdayHeader = () => {
+    if (!dayLogs?.workday) return null;
+
+    const { workday } = dayLogs;
+    const startTime = epochToBerlinTime(workday.start_ts);
+    const endTime = workday.end_ts ? epochToBerlinTime(workday.end_ts) : "—";
+    const totalWorked = formatDuration(workday.total_duration_seconds || 0);
+
+    return (
+      <View style={styles.workdayHeader}>
+        <Text style={styles.workdayTitle}>Workday Summary</Text>
+        <View style={styles.workdayDetails}>
+          <View style={styles.workdayRow}>
+            <Icon name="time-outline" type="ionicon" size={16} color={MEDIUM_GRAY} />
+            <Text style={styles.workdayLabel}>Day started at:</Text>
+            <Text style={styles.workdayValue}>{startTime}</Text>
+          </View>
+          <View style={styles.workdayRow}>
+            <Icon name="time-outline" type="ionicon" size={16} color={MEDIUM_GRAY} />
+            <Text style={styles.workdayLabel}>Day ended at:</Text>
+            <Text style={styles.workdayValue}>{endTime}</Text>
+          </View>
+          <View style={styles.workdayRow}>
+            <Icon name="timer-outline" type="ionicon" size={16} color={PRIMARY_ORANGE} />
+            <Text style={styles.workdayLabel}>Total worked:</Text>
+            <Text style={[styles.workdayValue, styles.totalWorkedText]}>{totalWorked}</Text>
+          </View>
+        </View>
+      </View>
+    );
+  };
+
+  const renderActivity = (activity: any, index: number) => (
+    <TouchableOpacity
+      key={activity.id}
+      style={styles.activityItem}
+      onPress={() => handleActivityPress(activity)}
+      activeOpacity={0.7}
+    >
       <View style={styles.activityHeader}>
         <View style={styles.activityTypeContainer}>
           <View
             style={[
               styles.activityIcon,
-              { backgroundColor: getActivityColor(activity.activity_type) },
+              { backgroundColor: getActivityColor(activity.type) },
             ]}
           >
             <Icon
-              name={getActivityIcon(activity.activity_type)}
+              name={getActivityIcon(activity.type)}
               type="ionicon"
               size={16}
               color={WHITE}
             />
           </View>
           <Text style={styles.activityName}>
-            {getActivityName(activity.activity_type)}
+            {activity.name || getActivityName(activity.type)}
           </Text>
         </View>
-        <Text style={styles.activityTime}>
-          {formatTime(activity.start_time)}
+        <Text style={styles.activityDuration}>
+          {formatDuration(activity.duration_seconds)}
         </Text>
       </View>
 
@@ -300,51 +272,78 @@ const AnalyticsScreen: React.FC = () => {
             color={MEDIUM_GRAY}
           />
           <Text style={styles.timeText}>
-            {formatTime(activity.start_time)} -{" "}
-            {activity.end_time ? formatTime(activity.end_time) : "Ongoing"}
+            {epochToBerlinTime(activity.start_ts)} - {activity.end_ts ? epochToBerlinTime(activity.end_ts) : "—"}
           </Text>
         </View>
 
-        <View style={styles.durationRow}>
-          <Icon
-            name="timer-outline"
-            type="ionicon"
-            size={14}
-            color={PRIMARY_ORANGE}
-          />
-          <Text style={styles.durationText}>
-            {activity.duration_formatted ||
-              formatDuration(activity.duration || 0)}
-          </Text>
-        </View>
-
-        {/* Show activity date if available */}
-        {activity.date && (
-          <View style={styles.contextRow}>
+        {activity.reason && (
+          <View style={styles.reasonRow}>
             <Icon
-              name="calendar-outline"
+              name="chatbubble-outline"
               type="ionicon"
               size={14}
               color={MEDIUM_GRAY}
             />
-            <Text style={styles.contextText}>
-              Date: {new Date(activity.date).toLocaleDateString()}
-            </Text>
+            <Text style={styles.reasonText}>{activity.reason}</Text>
+          </View>
+        )}
+
+        {activity.photos && activity.photos.length > 0 && (
+          <View style={styles.photosRow}>
+            <Icon
+              name="camera-outline"
+              type="ionicon"
+              size={14}
+              color={MEDIUM_GRAY}
+            />
+            <View style={styles.photoThumbnailsContainer}>
+              {activity.photos.slice(0, 3).map((photoUrl: string, index: number) => (
+                <Image
+                  key={index}
+                  source={{ uri: photoUrl }}
+                  style={styles.photoThumbnailSmall}
+                  resizeMode="cover"
+                />
+              ))}
+              {activity.photos.length > 3 && (
+                <View style={styles.morePhotosIndicator}>
+                  <Text style={styles.morePhotosText}>+{activity.photos.length - 3}</Text>
+                </View>
+              )}
+            </View>
+            <Text style={styles.photosText}>{activity.photos.length} photo(s)</Text>
           </View>
         )}
       </View>
-    </View>
+    </TouchableOpacity>
   );
 
-  const getWorkStats = () => {
-    const totalSessions = workLogs.length;
-    const completedSessions = workLogs.filter((log) => log.end_time).length;
-    const inProgressSessions = workLogs.filter((log) => !log.end_time).length;
+  const renderSummary = () => {
+    if (!dayLogs?.summary) return null;
 
-    return { totalSessions, completedSessions, inProgressSessions };
+    const { summary } = dayLogs;
+    const totalDuration = formatDuration(summary.total_duration_seconds);
+
+    return (
+      <View style={styles.summaryContainer}>
+        <Text style={styles.summaryTitle}>Activity Summary</Text>
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryLabel}>Total Duration:</Text>
+          <Text style={styles.summaryValue}>{totalDuration}</Text>
+        </View>
+        {(summary.by_type ?? []).map((typeSummary, index) => (
+          <View key={index} style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>
+              {getActivityName(typeSummary.type)}:
+            </Text>
+            <Text style={styles.summaryValue}>
+              {formatDuration(typeSummary.duration_seconds)} ({typeSummary.percent.toFixed(1)}%)
+            </Text>
+          </View>
+        ))}
+      </View>
+    );
   };
-
-  const stats = getWorkStats();
 
   return (
     <SafeAreaView style={styles.container}>
@@ -357,17 +356,19 @@ const AnalyticsScreen: React.FC = () => {
         }
       >
         <View style={styles.header}>
-          <Text style={styles.title}>Work Analytics</Text>
+          <Text style={styles.title}>Daily Analytics</Text>
           <Text style={styles.subtitle}>
-            Your daily work sessions and activities
+            View your work activities and time breakdown
           </Text>
         </View>
 
+        {renderDatePicker()}
+
         {isLoading ? (
           <View style={styles.loadingContainer}>
-            <Text style={styles.loadingText}>Loading work data...</Text>
+            <Text style={styles.loadingText}>Loading analytics...</Text>
           </View>
-        ) : workLogs.length === 0 ? (
+        ) : !dayLogs?.workday ? (
           <View style={styles.emptyContainer}>
             <Icon
               name="analytics-outline"
@@ -375,40 +376,26 @@ const AnalyticsScreen: React.FC = () => {
               size={64}
               color={MEDIUM_GRAY}
             />
-            <Text style={styles.emptyTitle}>No Work Data</Text>
+            <Text style={styles.emptyTitle}>No Workday Found</Text>
             <Text style={styles.emptySubtitle}>
-              Start tracking your work time to see your analytics here
+              No workday found for this date
             </Text>
           </View>
         ) : (
           <View style={styles.content}>
-            <View style={styles.statsContainer}>
-              <View style={styles.statItem}>
-                <Text style={styles.statNumber}>{stats.totalSessions}</Text>
-                <Text style={styles.statLabel}>Total Sessions</Text>
-              </View>
-              <View style={styles.statItem}>
-                <Text style={styles.statNumber}>{stats.completedSessions}</Text>
-                <Text style={styles.statLabel}>Completed</Text>
-              </View>
-              <View style={styles.statItem}>
-                <Text style={styles.statNumber}>
-                  {stats.inProgressSessions}
-                </Text>
-                <Text style={styles.statLabel}>In Progress</Text>
-              </View>
-            </View>
-
-            <Text style={styles.sectionTitle}>Daily Work Sessions</Text>
+            {renderWorkdayHeader()}
+            {renderSummary()}
+            
+            <Text style={styles.sectionTitle}>Activities</Text>
             <Text style={styles.sectionSubtitle}>
-              Tap on any day to view activities
+              Tap on any activity to view details
             </Text>
-            {workLogs.map(renderWorkLog)}
+            {(dayLogs.activities ?? []).map(renderActivity)}
           </View>
         )}
       </ScrollView>
 
-      {/* Activity Modal */}
+      {/* Activity Detail Modal */}
       <Modal
         visible={showActivityModal}
         animationType="slide"
@@ -424,73 +411,69 @@ const AnalyticsScreen: React.FC = () => {
               <Icon name="close" type="ionicon" size={24} color={DARK_GRAY} />
             </TouchableOpacity>
             <Text style={styles.modalTitle}>
-              {selectedDay ? formatDate(selectedDay.work_date) : "Activities"}
+              {selectedActivity ? getActivityName(selectedActivity.type) : "Activity Details"}
             </Text>
             <View style={styles.headerSpacer} />
           </View>
 
           <ScrollView style={styles.modalContent}>
-            {selectedDay && (
-              <View style={styles.selectedDayInfo}>
-                <Text style={styles.selectedDayTitle}>Work Session</Text>
-                <View style={styles.selectedDayDetails}>
-                  <View style={styles.selectedDayTime}>
-                    <Icon
-                      name="time-outline"
-                      type="ionicon"
-                      size={16}
-                      color={MEDIUM_GRAY}
-                    />
-                    <Text style={styles.selectedDayTimeText}>
-                      {selectedDay.start_time
-                        ? formatTime(selectedDay.start_time)
-                        : "N/A"}{" "}
-                      -{" "}
-                      {selectedDay.end_time
-                        ? formatTime(selectedDay.end_time)
-                        : "Ongoing"}
-                    </Text>
-                  </View>
-                  <View style={styles.selectedDayDuration}>
-                    <Icon
-                      name="timer-outline"
-                      type="ionicon"
-                      size={16}
-                      color={PRIMARY_ORANGE}
-                    />
-                    <Text style={styles.selectedDayDurationText}>
-                      {selectedDay.duration_formatted}
-                    </Text>
-                  </View>
+            {selectedActivity && (
+              <View style={styles.activityDetailContainer}>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Type:</Text>
+                  <Text style={styles.detailValue}>
+                    {getActivityName(selectedActivity.type)}
+                  </Text>
                 </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Start Time:</Text>
+                  <Text style={styles.detailValue}>
+                    {epochToBerlinTime(selectedActivity.start_ts)}
+                  </Text>
+                </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>End Time:</Text>
+                  <Text style={styles.detailValue}>
+                    {selectedActivity.end_ts ? epochToBerlinTime(selectedActivity.end_ts) : "—"}
+                  </Text>
+                </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Duration:</Text>
+                  <Text style={styles.detailValue}>
+                    {formatDuration(selectedActivity.duration_seconds)}
+                  </Text>
+                </View>
+                {selectedActivity.reason && (
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Reason:</Text>
+                    <Text style={styles.detailValue}>{selectedActivity.reason}</Text>
+                  </View>
+                )}
+                {selectedActivity.photos && selectedActivity.photos.length > 0 && (
+                  <View style={styles.detailColumn}>
+                    <Text style={styles.detailLabel}>Photos ({selectedActivity.photos.length}):</Text>
+                    <View style={styles.photoGallery}>
+                      {selectedActivity.photos.map((photoUrl: string, index: number) => (
+                        <Image
+                          key={index}
+                          source={{ uri: photoUrl }}
+                          style={styles.photoThumbnailMedium}
+                          resizeMode="cover"
+                        />
+                      ))}
+                    </View>
+                  </View>
+                )}
               </View>
-            )}
-
-            <Text style={styles.activitiesTitle}>Activities</Text>
-            {isLoadingActivities ? (
-              <View style={styles.noActivitiesContainer}>
-                <Text style={styles.loadingText}>Loading activities...</Text>
-              </View>
-            ) : selectedDayActivities.length === 0 ? (
-              <View style={styles.noActivitiesContainer}>
-                <Icon
-                  name="list-outline"
-                  type="ionicon"
-                  size={48}
-                  color={MEDIUM_GRAY}
-                />
-                <Text style={styles.noActivitiesText}>
-                  No activities recorded for this day
-                </Text>
-              </View>
-            ) : (
-              selectedDayActivities.map(renderActivity)
             )}
           </ScrollView>
         </SafeAreaView>
-      </Modal>
-    </SafeAreaView>
-  );
+              </Modal>
+        
+        {/* 🔥 DEV-ONLY: Development diagnostics FAB */}
+        <DevFAB screenName="AnalyticsScreen" />
+      </SafeAreaView>
+    );
 };
 
 const styles = StyleSheet.create({
@@ -519,6 +502,28 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(16),
     color: MEDIUM_GRAY,
     lineHeight: moderateScale(22),
+  },
+  datePickerContainer: {
+    marginBottom: verticalScale(20),
+  },
+  datePickerLabel: {
+    fontSize: moderateScale(16),
+    fontWeight: "600",
+    color: DARK_GRAY,
+    marginBottom: verticalScale(8),
+  },
+  datePickerButton: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    backgroundColor: LIGHT_GRAY,
+    borderRadius: moderateScale(10),
+    padding: verticalScale(15),
+  },
+  datePickerText: {
+    fontSize: moderateScale(16),
+    color: DARK_GRAY,
+    fontWeight: "500",
   },
   loadingContainer: {
     flex: 1,
@@ -553,28 +558,69 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
   },
-  statsContainer: {
-    flexDirection: "row",
-    justifyContent: "space-between",
+  workdayHeader: {
     backgroundColor: LIGHT_GRAY,
     borderRadius: moderateScale(12),
     padding: verticalScale(20),
     marginBottom: verticalScale(24),
   },
-  statItem: {
+  workdayTitle: {
+    fontSize: moderateScale(18),
+    fontWeight: "600",
+    color: DARK_GRAY,
+    marginBottom: verticalScale(12),
+  },
+  workdayDetails: {
+    gap: verticalScale(8),
+  },
+  workdayRow: {
+    flexDirection: "row",
     alignItems: "center",
+    gap: horizontalScale(8),
+  },
+  workdayLabel: {
+    fontSize: moderateScale(14),
+    color: MEDIUM_GRAY,
     flex: 1,
   },
-  statNumber: {
-    fontSize: moderateScale(24),
-    fontWeight: "bold",
-    color: PRIMARY_ORANGE,
-    marginBottom: verticalScale(4),
+  workdayValue: {
+    fontSize: moderateScale(14),
+    fontWeight: "500",
+    color: DARK_GRAY,
+    flex: 1,
   },
-  statLabel: {
-    fontSize: moderateScale(12),
+  totalWorkedText: {
+    color: PRIMARY_ORANGE,
+    fontWeight: "600",
+  },
+  summaryContainer: {
+    backgroundColor: WHITE,
+    borderRadius: moderateScale(12),
+    padding: verticalScale(16),
+    marginBottom: verticalScale(24),
+    borderWidth: 1,
+    borderColor: LIGHT_GRAY,
+  },
+  summaryTitle: {
+    fontSize: moderateScale(16),
+    fontWeight: "600",
+    color: DARK_GRAY,
+    marginBottom: verticalScale(12),
+  },
+  summaryRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: verticalScale(4),
+  },
+  summaryLabel: {
+    fontSize: moderateScale(14),
     color: MEDIUM_GRAY,
-    textAlign: "center",
+  },
+  summaryValue: {
+    fontSize: moderateScale(14),
+    fontWeight: "500",
+    color: DARK_GRAY,
   },
   sectionTitle: {
     fontSize: moderateScale(18),
@@ -587,157 +633,6 @@ const styles = StyleSheet.create({
     color: MEDIUM_GRAY,
     marginBottom: verticalScale(16),
   },
-  logItem: {
-    backgroundColor: WHITE,
-    borderRadius: moderateScale(12),
-    padding: verticalScale(16),
-    marginBottom: verticalScale(12),
-    borderWidth: 1,
-    borderColor: LIGHT_GRAY,
-    elevation: 2,
-    shadowColor: BLACK,
-    shadowOffset: {
-      width: 0,
-      height: 1,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-  },
-  logHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: verticalScale(12),
-  },
-  logDate: {
-    fontSize: moderateScale(16),
-    fontWeight: "600",
-    color: DARK_GRAY,
-  },
-  statusBadge: {
-    paddingHorizontal: horizontalScale(12),
-    paddingVertical: verticalScale(4),
-    borderRadius: moderateScale(12),
-  },
-  statusText: {
-    fontSize: moderateScale(12),
-    fontWeight: "600",
-    color: WHITE,
-  },
-  logDetails: {
-    gap: verticalScale(8),
-  },
-  timeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: horizontalScale(8),
-  },
-  timeText: {
-    fontSize: moderateScale(14),
-    color: DARK_GRAY,
-  },
-  durationRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: horizontalScale(8),
-  },
-  durationText: {
-    fontSize: moderateScale(14),
-    fontWeight: "600",
-    color: PRIMARY_ORANGE,
-  },
-  activityHint: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: horizontalScale(8),
-    marginTop: verticalScale(4),
-  },
-  activityHintText: {
-    fontSize: moderateScale(12),
-    color: MEDIUM_GRAY,
-    fontStyle: "italic",
-  },
-  // Modal Styles
-  modalContainer: {
-    flex: 1,
-    backgroundColor: WHITE,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: horizontalScale(20),
-    paddingVertical: verticalScale(15),
-    borderBottomWidth: 1,
-    borderBottomColor: LIGHT_GRAY,
-  },
-  closeButton: {
-    padding: verticalScale(8),
-  },
-  modalTitle: {
-    fontSize: moderateScale(18),
-    fontWeight: "600",
-    color: DARK_GRAY,
-  },
-  headerSpacer: {
-    width: horizontalScale(40),
-  },
-  modalContent: {
-    flex: 1,
-    paddingHorizontal: horizontalScale(20),
-    paddingTop: verticalScale(20),
-  },
-  selectedDayInfo: {
-    backgroundColor: LIGHT_GRAY,
-    borderRadius: moderateScale(12),
-    padding: verticalScale(16),
-    marginBottom: verticalScale(20),
-  },
-  selectedDayTitle: {
-    fontSize: moderateScale(16),
-    fontWeight: "600",
-    color: DARK_GRAY,
-    marginBottom: verticalScale(8),
-  },
-  selectedDayDetails: {
-    gap: verticalScale(8),
-  },
-  selectedDayTime: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: horizontalScale(8),
-  },
-  selectedDayTimeText: {
-    fontSize: moderateScale(14),
-    color: DARK_GRAY,
-  },
-  selectedDayDuration: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: horizontalScale(8),
-  },
-  selectedDayDurationText: {
-    fontSize: moderateScale(14),
-    fontWeight: "600",
-    color: PRIMARY_ORANGE,
-  },
-  activitiesTitle: {
-    fontSize: moderateScale(18),
-    fontWeight: "600",
-    color: DARK_GRAY,
-    marginBottom: verticalScale(16),
-  },
-  noActivitiesContainer: {
-    alignItems: "center",
-    paddingVertical: verticalScale(40),
-  },
-  noActivitiesText: {
-    fontSize: moderateScale(14),
-    color: MEDIUM_GRAY,
-    marginTop: verticalScale(16),
-    textAlign: "center",
-  },
-  // Activity Styles
   activityItem: {
     backgroundColor: WHITE,
     borderRadius: moderateScale(12),
@@ -777,33 +672,137 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: DARK_GRAY,
   },
-  activityTime: {
-    fontSize: moderateScale(12),
-    color: MEDIUM_GRAY,
+  activityDuration: {
+    fontSize: moderateScale(14),
+    fontWeight: "600",
+    color: PRIMARY_ORANGE,
   },
   activityDetails: {
     gap: verticalScale(8),
   },
-  contextRow: {
+  timeRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: horizontalScale(8),
   },
-  contextText: {
-    fontSize: moderateScale(12),
-    color: MEDIUM_GRAY,
-    flex: 1,
+  timeText: {
+    fontSize: moderateScale(14),
+    color: DARK_GRAY,
   },
-  remarksRow: {
+  reasonRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: horizontalScale(8),
   },
-  remarksText: {
-    fontSize: moderateScale(12),
+  reasonText: {
+    fontSize: moderateScale(14),
     color: MEDIUM_GRAY,
-    flex: 1,
     fontStyle: "italic",
+  },
+  photosRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: horizontalScale(8),
+  },
+  photosText: {
+    fontSize: moderateScale(14),
+    color: MEDIUM_GRAY,
+  },
+  photoThumbnailsContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: horizontalScale(4),
+  },
+  photoThumbnailSmall: {
+    width: moderateScale(24),
+    height: moderateScale(24),
+    borderRadius: moderateScale(4),
+    backgroundColor: LIGHT_GRAY,
+  },
+  morePhotosIndicator: {
+    width: moderateScale(24),
+    height: moderateScale(24),
+    borderRadius: moderateScale(4),
+    backgroundColor: MEDIUM_GRAY,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  morePhotosText: {
+    fontSize: moderateScale(10),
+    color: WHITE,
+    fontWeight: "600",
+  },
+  // Modal Styles
+  modalContainer: {
+    flex: 1,
+    backgroundColor: WHITE,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: horizontalScale(20),
+    paddingVertical: verticalScale(15),
+    borderBottomWidth: 1,
+    borderBottomColor: LIGHT_GRAY,
+  },
+  closeButton: {
+    padding: verticalScale(8),
+  },
+  modalTitle: {
+    fontSize: moderateScale(18),
+    fontWeight: "600",
+    color: DARK_GRAY,
+  },
+  headerSpacer: {
+    width: horizontalScale(40),
+  },
+  modalContent: {
+    flex: 1,
+    paddingHorizontal: horizontalScale(20),
+    paddingTop: verticalScale(20),
+  },
+  activityDetailContainer: {
+    backgroundColor: LIGHT_GRAY,
+    borderRadius: moderateScale(12),
+    padding: verticalScale(16),
+  },
+  detailRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: verticalScale(8),
+    borderBottomWidth: 1,
+    borderBottomColor: WHITE,
+  },
+  detailLabel: {
+    fontSize: moderateScale(14),
+    color: MEDIUM_GRAY,
+    flex: 1,
+  },
+  detailValue: {
+    fontSize: moderateScale(14),
+    fontWeight: "500",
+    color: DARK_GRAY,
+    flex: 1,
+    textAlign: "right",
+  },
+  detailColumn: {
+    paddingVertical: verticalScale(8),
+    borderBottomWidth: 1,
+    borderBottomColor: WHITE,
+  },
+  photoGallery: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: horizontalScale(8),
+    marginTop: verticalScale(8),
+  },
+  photoThumbnailMedium: {
+    width: moderateScale(60),
+    height: moderateScale(60),
+    borderRadius: moderateScale(8),
+    backgroundColor: LIGHT_GRAY,
   },
 });
 

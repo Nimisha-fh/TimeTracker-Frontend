@@ -6,7 +6,7 @@ import {
   ResponseCodes,
 } from "@/utils/responseHandler";
 
-const API_BASE_URL = "http://localhost:5001";
+import apiClient from '../api';
 
 export interface Session {
   id: string;
@@ -49,21 +49,21 @@ export interface SessionsListResponse {
 class SessionsService {
   private async makeRequest<T>(
     endpoint: string,
-    options: RequestInit = {}
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET',
+    data?: any
   ): Promise<ApiResponse<T>> {
     try {
-      const url = `${API_BASE_URL}${endpoint}`;
-      const response = await fetch(url, {
-        headers: {
-          "Content-Type": "application/json",
-          ...options.headers,
-        },
-        ...options,
+      const response = await apiClient.request({
+        url: endpoint,
+        method,
+        data,
       });
 
-      const data: BackendResponse<T> = await response.json();
-      return parseBackendResponse(response, data);
-    } catch (error) {
+      return parseBackendResponse(response, response.data);
+    } catch (error: any) {
+      if (error.response) {
+        return parseBackendResponse(error.response, error.response.data);
+      }
       return handleNetworkError();
     }
   }

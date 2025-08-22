@@ -8,11 +8,13 @@ import {
   MEDIUM_GRAY,
   LIGHT_GRAY,
   WHITE,
-} from "@/constants/colors";
+} from "../constants/colors";
 
 const Stack = createStackNavigator<MainStackParamList>();
 
 const MainNavigator: React.FC = () => {
+
+
   return (
     <Stack.Navigator
       initialRouteName="Dashboard"

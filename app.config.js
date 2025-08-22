@@ -26,11 +26,11 @@ module.exports = {
     web: {
       favicon: "./assets/favicon.png"
     },
-    // 🔥 FORCE PORT 8081: Ensure Expo always uses port 8081
+    // 🔥 FORCE PORT 8082: Ensure Expo always uses port 8082
     extra: {
       // Metro bundler configuration
       metro: {
-        port: 8081,
+        port: 8082,
         // Prevent port switching
         portCheckTimeout: 0,
         portCheck: false,

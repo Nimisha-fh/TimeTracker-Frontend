@@ -1,77 +1,130 @@
-import { useState, useEffect, useRef } from "react";
-
-interface SharedTimerService {
-  startTimer: (initialTime?: number) => void;
-  stopTimer: () => void;
-  getCurrentTime: () => number;
-  subscribe: (callback: (time: number) => void) => () => void;
+interface TimerState {
+  isActive: boolean;
+  workdayStartTs: number | null;
+  duration: number;
 }
 
-class SharedTimerServiceImpl implements SharedTimerService {
-  private timerRef: NodeJS.Timeout | null = null;
-  private currentTime: number = 0;
-  private subscribers: Set<(time: number) => void> = new Set();
-  private isRunning: boolean = false;
+type TickCallback = (duration: number) => void;
 
-  startTimer(initialTime: number = 0): void {
-    if (this.isRunning) return;
+class SharedTimerService {
+  private listeners: TickCallback[] = [];
+  private intervalId: NodeJS.Timeout | null = null;
+  private state: TimerState = {
+    isActive: false,
+    workdayStartTs: null,
+    duration: 0
+  };
 
-    this.currentTime = initialTime;
-    this.isRunning = true;
+  // Start the shared timer
+  start(workdayStartTs: number) {
+    if (this.state.isActive) {
+      if (__DEV__) console.log('🔍 [DEV] Shared timer already active');
+      return;
+    }
 
-    this.timerRef = setInterval(() => {
-      this.currentTime += 1;
-      this.notifySubscribers();
+    this.state.isActive = true;
+    this.state.workdayStartTs = workdayStartTs;
+    this.state.duration = 0;
+
+    if (__DEV__) console.log('🔍 [DEV] Starting shared timer with start time:', workdayStartTs);
+
+    // Start interval that fires every second
+    this.intervalId = setInterval(() => {
+      if (this.state.isActive && this.state.workdayStartTs) {
+        this.state.duration = Math.floor((Date.now() - this.state.workdayStartTs) / 1000);
+        // Notify all listeners
+        this.listeners.forEach(callback => {
+          try {
+            callback(this.state.duration);
+          } catch (error) {
+            if (__DEV__) console.error('🔍 [DEV] Error in timer callback:', error);
+          }
+        });
+      }
     }, 1000);
   }
 
-  stopTimer(): void {
-    if (this.timerRef) {
-      clearInterval(this.timerRef);
-      this.timerRef = null;
+  // Stop the shared timer
+  stop() {
+    if (!this.state.isActive) {
+      if (__DEV__) console.log('🔍 [DEV] Shared timer not active');
+      return;
     }
-    this.isRunning = false;
+
+    this.state.isActive = false;
+    this.state.workdayStartTs = null;
+    this.state.duration = 0;
+
+    if (this.intervalId) {
+      clearInterval(this.intervalId);
+      this.intervalId = null;
+    }
+
+    if (__DEV__) console.log('🔍 [DEV] Shared timer stopped');
   }
 
-  getCurrentTime(): number {
-    return this.currentTime;
+  // Update workday start time (for rehydration)
+  updateWorkdayStartTs(workdayStartTs: number) {
+    if (this.state.isActive) {
+      this.state.workdayStartTs = workdayStartTs;
+      if (__DEV__) console.log('🔍 [DEV] Updated shared timer start time:', workdayStartTs);
+    }
   }
 
-  subscribe(callback: (time: number) => void): () => void {
-    this.subscribers.add(callback);
+  // Get current state
+  getState(): TimerState {
+    return { ...this.state };
+  }
 
-    // Immediately call with current time
-    callback(this.currentTime);
-
-    // Return unsubscribe function
+  // Subscribe to timer ticks
+  onTick(callback: TickCallback) {
+    this.listeners.push(callback);
     return () => {
-      this.subscribers.delete(callback);
+      const index = this.listeners.indexOf(callback);
+      if (index > -1) {
+        this.listeners.splice(index, 1);
+      }
     };
   }
 
-  private notifySubscribers(): void {
-    this.subscribers.forEach((callback) => {
-      callback(this.currentTime);
-    });
+  // Hard reset - force stop and clear all state (for bootstrap/logout)
+  hardReset() {
+    if (__DEV__) console.log('🔍 [DEV] Shared timer hard reset');
+    
+    this.state.isActive = false;
+    this.state.workdayStartTs = null;
+    this.state.duration = 0;
+
+    if (this.intervalId) {
+      clearInterval(this.intervalId);
+      this.intervalId = null;
+    }
+
+    // Don't clear listeners - let components manage their own subscriptions
+  }
+
+  // Cleanup
+  destroy() {
+    this.stop();
+    this.listeners = [];
   }
 }
 
-// Export singleton instance
-export const sharedTimerService = new SharedTimerServiceImpl();
+// Singleton instance
+let sharedTimerService: SharedTimerService | null = null;
 
-// React hook for using shared timer
-export const useSharedTimer = (isActive: boolean, initialTime: number = 0) => {
-  const [time, setTime] = useState(initialTime);
-
-  useEffect(() => {
-    if (isActive) {
-      sharedTimerService.startTimer(initialTime);
-      const unsubscribe = sharedTimerService.subscribe(setTime);
-      return unsubscribe;
-    } else {
-      sharedTimerService.stopTimer();
-    }
-  }, [isActive, initialTime]);
-
-  return time;
+export const getSharedTimerService = (): SharedTimerService => {
+  if (!sharedTimerService) {
+    sharedTimerService = new SharedTimerService();
+  }
+  return sharedTimerService;
 };
+
+export const initializeSharedTimerService = (): SharedTimerService => {
+  return getSharedTimerService();
+};
+
+
+
+
+

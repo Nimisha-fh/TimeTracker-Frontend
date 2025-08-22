@@ -21,6 +21,7 @@ import { StackNavigationProp } from "@react-navigation/stack";
 import { AuthStackParamList } from "@/navigation/types";
 import { useAppSelector, useAppDispatch } from "@/store/hooks";
 import { login, clearError } from "@/store/slices/authSlice";
+import { devReport } from "@/utils/devReport";
 
 type LoginScreenNavigationProp = StackNavigationProp<
   AuthStackParamList,
@@ -33,7 +34,7 @@ interface LoginScreenProps {
 
 const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
   const dispatch = useAppDispatch();
-  const [username, setUsername] = useState("");
+  const [usernameOrEmail, setUsernameOrEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const { loading, error } = useAppSelector((state) => state.auth);
@@ -66,22 +67,28 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
   // ✅ FIX: Show error alert when there's an error
   useEffect(() => {
     if (error) {
-      Alert.alert("Login Failed", error);
+      Alert.alert("Login Failed", String(error));
     }
   }, [error]);
 
   const handleLogin = async () => {
-    if (!username.trim() || !password.trim()) {
+    if (__DEV__) {
+      devReport.trackUiAction("LoginScreen", "Login", "handleLogin");
+    }
+
+    if (!usernameOrEmail.trim() || !password.trim()) {
       Alert.alert("Error", "Please fill in all fields");
       return;
     }
 
     try {
-      // ✅ FIX: Use Redux login action instead of direct service call
-      await dispatch(login({
-        username: username.trim(),
-        password,
-      })).unwrap();
+      // ✅ FIX: Determine if input is username or email and use appropriate field
+      const isEmail = usernameOrEmail.includes('@');
+      const loginCredentials = isEmail 
+        ? { email: usernameOrEmail.trim(), password }
+        : { username: usernameOrEmail.trim(), password };
+
+      await dispatch(login(loginCredentials)).unwrap();
       
       // If successful, Redux will automatically update the state
       // and the RootNavigator will switch to the main app
@@ -116,9 +123,9 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
           {/* Form Section */}
           <View style={styles.formSection}>
             <Input
-              placeholder="Username"
-              value={username}
-              onChangeText={setUsername}
+              placeholder="Username or Email"
+              value={usernameOrEmail}
+              onChangeText={setUsernameOrEmail}
               leftIcon={{
                 type: "ionicon",
                 name: "person-outline",
@@ -166,8 +173,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
             style={styles.registerLink}
           >
             <Text style={styles.registerText}>
-              Don't have an account?{" "}
-              <Text style={styles.registerLinkText}>Sign Up</Text>
+              Don't have an account? <Text style={styles.registerLinkText}>Sign Up</Text>
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -177,9 +183,24 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
             <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
           </TouchableOpacity>
         </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
-  );
+              </KeyboardAvoidingView>
+        
+        {/* 🔥 DEV-ONLY: Development diagnostics FAB */}
+        {__DEV__ && (
+          <View style={styles.devFab}>
+            <TouchableOpacity
+              style={styles.devFabButton}
+              onPress={() => {
+                console.log("🔍 [DEV] LoginScreen Dev Report");
+                console.log("Current state:", { usernameOrEmail, password: "***" });
+              }}
+            >
+              <Text style={styles.devFabText}>🐛</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </SafeAreaView>
+    );
 };
 
 const styles = StyleSheet.create({
@@ -307,6 +328,28 @@ const styles = StyleSheet.create({
   forgotPasswordLink: {
     alignItems: "center",
     marginTop: verticalScale(10),
+  },
+  devFab: {
+    position: "absolute",
+    bottom: verticalScale(100),
+    right: horizontalScale(20),
+  },
+  devFabButton: {
+    width: horizontalScale(50),
+    height: verticalScale(50),
+    borderRadius: moderateScale(25),
+    backgroundColor: PRIMARY_ORANGE,
+    justifyContent: "center",
+    alignItems: "center",
+    elevation: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+  },
+  devFabText: {
+    fontSize: moderateScale(20),
+    color: WHITE,
   },
 });
 

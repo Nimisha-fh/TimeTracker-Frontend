@@ -1,3 +1,7 @@
+// API Configuration
+export const API_BASE_URL = 'http://localhost:8000';
+export const TZ_DEFAULT = 'Europe/Berlin';
+
 // Google Maps Configuration
 export const GOOGLE_MAPS_API_KEY = "YOUR_GOOGLE_MAPS_API_KEY_HERE"; // Replace with your actual API key
 
