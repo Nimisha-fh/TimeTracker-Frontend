@@ -484,7 +484,9 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         }
       }
     } catch (error: any) {
-      if (error?.response?.status !== 401) {
+      if (error?.response?.status === 401) {
+        if (__DEV__) console.log('🔍 [DEV] 401 error on getCurrentActivity - no active activity found (expected)');
+      } else {
         if (__DEV__) console.error('🔍 [DEV] Unexpected error restoring current activity:', error);
       }
     }
@@ -1088,6 +1090,16 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             {renderNotifyUI()}
           </View>
 
+                            {/* GPS Tracking Button */}
+                  <View style={styles.trackingButtonContainer}>
+                    <TouchableOpacity
+                      style={styles.trackingButton}
+                      onPress={() => navigation.navigate('Tracking' as never)}
+                    >
+                      <Text style={styles.trackingButtonText}>📍 GPS Tracking</Text>
+                    </TouchableOpacity>
+                  </View>
+
           {/* Workday Summary */}
           {renderWorkdaySummary()}
         </ScrollView>
@@ -1380,6 +1392,27 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(14),
     color: DARK_GRAY,
     marginBottom: verticalScale(5),
+  },
+  trackingButtonContainer: {
+    marginTop: verticalScale(10),
+    marginBottom: verticalScale(10),
+  },
+  trackingButton: {
+    backgroundColor: PRIMARY_ORANGE,
+    borderRadius: moderateScale(12),
+    paddingVertical: verticalScale(12),
+    paddingHorizontal: horizontalScale(20),
+    alignItems: 'center',
+    elevation: 3,
+    shadowColor: PRIMARY_ORANGE,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+  },
+  trackingButtonText: {
+    fontSize: moderateScale(16),
+    fontWeight: "600",
+    color: WHITE,
   },
 });
 

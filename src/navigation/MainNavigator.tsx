@@ -13,8 +13,6 @@ import {
 const Stack = createStackNavigator<MainStackParamList>();
 
 const MainNavigator: React.FC = () => {
-
-
   return (
     <Stack.Navigator
       initialRouteName="Dashboard"

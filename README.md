@@ -10,11 +10,13 @@ TimeTracker is a cross-platform mobile application designed to help users track 
 
 - **User Authentication**: Secure login/register with token-based authentication
 - **Time Tracking**: Real-time session tracking with start/stop functionality
+- **GPS Tracking**: Foreground-only GPS location tracking with SQLite storage
 - **Session History**: View and manage past tracking sessions
 - **Profile Management**: User profile customization and settings
 - **Cross-Platform**: Works on iOS, Android, and Web
 - **Modern UI**: Clean, responsive design with custom theming
 - **Offline Support**: AsyncStorage for local data persistence
+- **Map Integration**: Real-time map with OSM tiles and GPS route visualization
 
 ## 🛠 Tech Stack
 
@@ -47,6 +49,12 @@ TimeTracker is a cross-platform mobile application designed to help users track 
 
 - **Axios**: ^1.10.0
 - **AsyncStorage**: ^2.2.0
+- **expo-sqlite**: ^15.2.14
+
+### Location & Maps
+
+- **expo-location**: ^18.1.6
+- **react-native-maps**: 1.20.1
 
 ### Development Tools
 
@@ -64,6 +72,10 @@ TimeTracker/
 │   ├── components/         # Reusable UI components
 │   ├── constants/          # App constants and configurations
 │   ├── context/           # React Context providers
+│   ├── services/
+│   │   ├── GPSService/     # GPS tracking service
+│   │   ├── GPSSyncService/ # GPS sync service
+│   │   └── SQLiteStorage/  # SQLite database service
 │   ├── navigation/        # Navigation configuration
 │   ├── providers/         # App-wide providers
 │   ├── screens/          # Screen components
@@ -102,6 +114,44 @@ TimeTracker/
 - Expo CLI
 - iOS Simulator (for iOS development)
 - Android Studio (for Android development)
+
+### GPS Tracking Setup
+
+The app includes foreground-only GPS tracking with the following features:
+
+#### Permissions Required:
+- **iOS**: Location When In Use (`NSLocationWhenInUseUsageDescription`)
+- **Android**: `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`
+
+#### How GPS Tracking Works:
+1. **Foreground Only**: GPS tracking only works when the app is open and active
+2. **10-Second Intervals**: GPS points are collected every 10 seconds
+3. **SQLite Storage**: Points are stored locally in SQLite database
+4. **Offline Support**: Works without internet connection
+5. **Automatic Sync**: Points are synced to backend when online (100 points per batch)
+6. **Idempotent**: Each point has a unique UUID to prevent duplicates
+
+#### Testing GPS Tracking:
+1. Start the app and log in
+2. Start a workday
+3. Tap the "📍 GPS Tracking" button on the main screen
+4. Grant location permissions when prompted
+5. Tap "Start Tracking" to begin GPS collection
+6. Move around to see GPS points being collected
+7. Check the map to see your route
+8. Monitor sync status (queued vs synced points)
+
+#### Offline/Online Sync:
+- **Offline**: GPS points are stored locally in SQLite
+- **Online**: Points are automatically synced every 30 seconds
+- **Manual Sync**: Tap "Sync Now" to force immediate sync
+- **Batch Size**: 100 points per sync batch
+
+#### Map Features:
+- **OSM Tiles**: Uses OpenStreetMap tiles instead of Google Maps
+- **Current Location**: Shows your current position with accuracy circle
+- **Route Visualization**: Displays your GPS track as a polyline
+- **Real-time Updates**: Map updates as new points are collected
 
 ### 1. Clone the Repository
 

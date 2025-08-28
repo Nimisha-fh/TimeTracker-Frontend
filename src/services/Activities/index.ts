@@ -477,19 +477,18 @@ class ActivitiesService {
         customCode: response.data.custom_code,
       };
     } catch (error: any) {
-      console.error("Get current activity error:", error);
-
-      // FIX: Handle 401 authentication errors - let the token refresh mechanism handle it
+      // Handle 401 authentication errors gracefully (no active activity found)
       if (error.response?.status === 401) {
-        if (__DEV__) console.log("🔍 [DEV] Authentication error on getCurrentActivity - token refresh will handle this");
-        // Return a graceful response indicating no active activity found
-        // The AxiosProvider will handle token refresh and retry automatically
+        if (__DEV__) console.log("🔍 [DEV] 401 error on getCurrentActivity - no active activity found (expected)");
         return {
           success: true,
-          data: { activity: null }, // No active activity until auth is resolved
-          message: "Authentication in progress, no active activity found",
+          data: { activity: null }, // No active activity
+          message: "No active activity found",
         };
       }
+
+      // Log other errors
+      console.error("Get current activity error:", error);
 
       // FIX: Mock response when backend endpoints don't exist yet (404 errors)
       if (error.response?.status === 404) {

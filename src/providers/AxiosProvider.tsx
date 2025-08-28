@@ -15,7 +15,7 @@ import { initializeActivitiesService } from "@/services/Activities";
 import { initializeActivityLogsService } from "@/services/ActivityLogs";
 import { initializeTrackingService } from "@/services/Tracking";
 import { initializeUploadsService } from "@/services/Uploads";
-import { initializeSQLiteStorageService } from "@/services/SQLiteStorage";
+
 import { logout } from "@/store/slices/authSlice";
 import { useAppDispatch } from "@/store/hooks";
 import { secureTokenStorage } from "@/utils/secureStorage";
@@ -70,14 +70,7 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
         initializeUploadsService(axiosInstance);
         
         // Background tracking service removed
-        
-        // Initialize SQLite storage service
-        try {
-          const sqliteStorageService = initializeSQLiteStorageService();
-          await sqliteStorageService.initialize();
-        } catch (error) {
-          if (__DEV__) console.warn('🔍 [DEV] SQLite storage initialization failed:', error);
-        }
+        // SQLite storage service removed - using MongoDB backend instead
       } catch (error) {
         if (__DEV__) console.error('🔍 [DEV] Service initialization error:', error);
       }

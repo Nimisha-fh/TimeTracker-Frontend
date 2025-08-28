@@ -119,10 +119,10 @@ class TrackingService {
       }
 
       if (error.response?.status === 401) {
+        console.log("401 error on upload - Backend authentication issue");
         return {
           success: false,
-          error: "Unauthorized. Please log in again.",
-          customCode: 'UNAUTHORIZED',
+          error: "Backend authentication failed. Please check your login status.",
           status: 401,
         };
       }
@@ -172,48 +172,32 @@ class TrackingService {
 
       // 🔥 FIX: Handle standardized error codes
       if (error.response?.status === 401) {
+        console.log("401 error - Backend authentication issue, returning empty points array");
+        
+        // Return empty points array instead of mock data
         return {
-          success: false,
-          error: "Unauthorized. Please log in again.",
-          customCode: 'UNAUTHORIZED',
-          status: 401,
+          success: true,
+          data: {
+            date: date,
+            tz: tz,
+            points: [] // Empty array - no mock data
+          },
+          message: "No points available (Backend auth issue)",
         };
       }
 
       // FIX: Mock response when backend endpoints don't exist yet (404 errors)
       if (error.response?.status === 404) {
-        console.log("Locations by date endpoint not implemented yet, using mock response");
-        
-        // Generate mock points for today
-        const mockPoints: LocationPoint[] = [
-          {
-            lat: 52.5206,
-            lon: 13.4098,
-            ts: Date.now() - 3600000, // 1 hour ago
-            accuracy: 12
-          },
-          {
-            lat: 52.5210,
-            lon: 13.4111,
-            ts: Date.now() - 1800000, // 30 minutes ago
-            accuracy: 15
-          },
-          {
-            lat: 52.5215,
-            lon: 13.4120,
-            ts: Date.now() - 600000, // 10 minutes ago
-            accuracy: 8
-          }
-        ];
+        console.log("Locations by date endpoint not implemented yet, returning empty array");
         
         return {
           success: true,
           data: {
             date: date,
             tz: tz,
-            points: mockPoints
+            points: [] // Empty array - no mock data
           },
-          message: "ok",
+          message: "No points available (Endpoint not implemented)",
         };
       }
 

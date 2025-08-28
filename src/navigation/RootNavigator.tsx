@@ -26,7 +26,7 @@ import {
   WHITE,
 } from "../constants/colors";
 import { horizontalScale, verticalScale, moderateScale } from "../utils/scaleUtils";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { secureTokenStorage } from "../utils/secureStorage";
 import { getSharedTimerService } from "../services/SharedTimer";
 
 const Stack = createStackNavigator<RootStackParamList>();
@@ -48,9 +48,9 @@ const RootNavigator: React.FC = () => {
         sharedTimerService.hardReset();
         if (__DEV__) console.log("🔍 [DEV] Shared timer hard reset on app boot completed");
         
-        // ✅ FIX: Check for stored access token first
-        const token = await AsyncStorage.getItem("access_token");
-        const refreshToken = await AsyncStorage.getItem("refresh_token");
+        // ✅ FIX: Check for stored access token first using secure storage
+        const token = await secureTokenStorage.getAccessToken();
+        const refreshToken = await secureTokenStorage.getRefreshToken();
         
         if (!token || !refreshToken) {
           // No tokens, user needs to authenticate
@@ -73,9 +73,9 @@ const RootNavigator: React.FC = () => {
       } catch (error) {
         if (__DEV__) console.error("🔍 [DEV] Auth validation error:", error);
         
-        // ✅ FIX: Clear invalid tokens on error
+        // ✅ FIX: Clear invalid tokens on error using secure storage
         try {
-          await AsyncStorage.multiRemove(["access_token", "refresh_token"]);
+          await secureTokenStorage.clearTokens();
           if (__DEV__) console.log("🔍 [DEV] Cleared invalid tokens");
         } catch (clearError) {
           if (__DEV__) console.warn("🔍 [DEV] Failed to clear tokens:", clearError);

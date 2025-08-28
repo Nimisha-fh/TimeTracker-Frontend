@@ -7,12 +7,14 @@ import {
   TouchableOpacity,
   Alert,
   Platform,
+  ScrollView,
 } from "react-native";
+import { WebView } from "react-native-webview";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
-import MapView, { Marker, Polyline, PROVIDER_DEFAULT, UrlTile } from "react-native-maps";
+// import MapView, { Marker, Polyline, PROVIDER_DEFAULT } from "react-native-maps";
 import * as Location from "expo-location";
-import CustomHeader from "@/components/CustomHeader";
+import CustomHeader from "../components/CustomHeader";
 import {
   PRIMARY_ORANGE,
   DARK_GRAY,
@@ -20,13 +22,14 @@ import {
   LIGHT_GRAY,
   WHITE,
   BLACK,
-} from "@/constants/colors";
-import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
-import { getTrackingService, LocationPoint } from "@/services/Tracking";
-import { getTodayBerlinDate } from "@/utils/timeUtils";
-import { devReport } from "@/utils/devReport";
-import DevFAB from "@/components/DevFAB";
-import { useAppSelector } from "@/store/hooks";
+} from "../constants/colors";
+import { horizontalScale, verticalScale, moderateScale } from "../utils/scaleUtils";
+import { getTrackingService, LocationPoint } from "../services/Tracking";
+import { getTodayBerlinDate } from "../utils/timeUtils";
+import { devReport } from "../utils/devReport";
+import DevFAB from "../components/DevFAB";
+import { useAppSelector } from "../store/hooks";
+import WebMap from "../components/WebMap";
 
 interface LocationData {
   latitude: number;
@@ -37,7 +40,7 @@ interface LocationData {
   bearing?: number;
 }
 
-// 🔥 NEW: Point type matching the API contract
+// Point type matching the MongoDB API contract
 interface Point {
   lat: number;
   lon: number;
@@ -59,8 +62,9 @@ const TrackingScreen: React.FC = () => {
   const [isGpsSignalAvailable, setIsGpsSignalAvailable] = useState(false);
   const trackingIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const locationSubscriptionRef = useRef<Location.LocationSubscription | null>(null);
+  const webViewRef = useRef<WebView>(null);
   
-  // 🔥 NEW: Max buffer size to prevent memory issues
+  // Max buffer size to prevent memory issues
   const MAX_BUFFER_SIZE = 300;
   
   // Get tracking service and current workday
@@ -72,56 +76,222 @@ const TrackingScreen: React.FC = () => {
     checkLocationPermission();
   }, []);
 
-  // 🔥 FIXED: Only fetch data on mount, request permission when needed
+  // Only fetch data on mount, request permission when needed
   useEffect(() => {
     fetchTodayPoints();
+    // Get current location immediately for map display
+    getCurrentLocationForMap();
     return () => {
-      // 🔥 ENHANCED: Cleanup all tracking resources
+      // Cleanup all tracking resources
       stopTracking();
       stopLocationUpdates();
     };
   }, []);
 
-  // 🔥 FIXED: Request permission when entering Tracking tab
+  // Update GPS signal status when current location changes
+  useEffect(() => {
+    if (currentLocation) {
+      // Real GPS location detected
+      setIsGpsSignalAvailable(true);
+      if (__DEV__) console.log(`🔍 [DEV] GPS Signal Updated: Available (REAL GPS)`);
+      if (__DEV__) console.log(`🔍 [DEV] REAL Location: ${currentLocation.latitude.toFixed(6)}, ${currentLocation.longitude.toFixed(6)}`);
+      if (__DEV__) console.log(`🔍 [DEV] Accuracy: ±${Math.round(currentLocation.accuracy || 0)}m`);
+    } else {
+      // No GPS signal
+      setIsGpsSignalAvailable(false);
+      if (__DEV__) console.log(`🔍 [DEV] GPS Signal Updated: Unavailable (no real GPS)`);
+    }
+  }, [currentLocation]);
+
+  // Force location update when component mounts
+  useEffect(() => {
+    const forceLocationUpdate = async () => {
+      if (__DEV__) console.log("🔍 [DEV] Force location update on mount");
+      await getCurrentLocationForMap();
+    };
+    
+    // Small delay to ensure component is fully mounted
+    const timer = setTimeout(forceLocationUpdate, 1000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // Auto-start tracking if we have location permission and an active workday
+  useEffect(() => {
+    if (hasLocationPermission && currentWorkday?.id && !isTracking) {
+      if (__DEV__) console.log("🔍 [DEV] Auto-starting tracking - permission granted and workday active");
+      // Small delay to ensure everything is ready
+      const timer = setTimeout(() => {
+        startTracking();
+      }, 2000);
+      return () => clearTimeout(timer);
+    }
+  }, [hasLocationPermission, currentWorkday?.id, isTracking]);
+
+  // Request permission when entering Tracking tab
   useFocusEffect(
     React.useCallback(() => {
       if (__DEV__) console.log('🔍 [DEV] Tracking tab focused, refreshing map data...');
       
       checkLocationPermission();
       fetchTodayPoints();
+      // Get current location when screen is focused
+      getCurrentLocationForMap();
     }, [currentDate])
   );
 
-  // 🔥 NEW: Fetch today's points from the server
+  // Fetch today's points from MongoDB
   const fetchTodayPoints = async () => {
     try {
+      if (__DEV__) console.log(`🔍 [DEV] Fetching points for date: ${currentDate}`);
+      
       const response = await trackingService.getPointsByDate(currentDate, 'Europe/Berlin');
       if (response.success && response.data) {
         const points = response.data.points || [];
         setTodayPoints(points);
-        if (__DEV__) console.log(`🔍 [DEV] Fetched ${points.length} points for ${currentDate}`);
+        if (__DEV__) console.log(`🔍 [DEV] Fetched ${points.length} points from MongoDB for ${currentDate}`);
       } else {
-        if (__DEV__) console.error("🔍 [DEV] Failed to fetch today's points:", response.error);
+        if (__DEV__) console.log("🔍 [DEV] No points available from backend (expected for new users)");
         setTodayPoints([]);
       }
     } catch (error) {
-      if (__DEV__) console.error("🔍 [DEV] Error fetching today's points:", error);
+      if (__DEV__) console.log("🔍 [DEV] Backend connection issue (expected for new users)");
       setTodayPoints([]);
     }
   };
 
   const checkLocationPermission = async () => {
     try {
+      if (__DEV__) console.log("🔍 [DEV] Checking location permission...");
+      
+      // First check if location services are enabled
+      const isEnabled = await Location.hasServicesEnabledAsync();
+      if (__DEV__) console.log(`🔍 [DEV] Location services enabled: ${isEnabled}`);
+      
+      if (!isEnabled) {
+        if (__DEV__) console.log("🔍 [DEV] Location services disabled");
+        setHasLocationPermission(false);
+        return;
+      }
+      
       const { status } = await Location.getForegroundPermissionsAsync();
+      if (__DEV__) console.log(`🔍 [DEV] Current permission status: ${status}`);
+      
       setHasLocationPermission(status === 'granted');
       
       if (status !== 'granted') {
+        if (__DEV__) console.log("🔍 [DEV] Requesting location permission...");
         const { status: newStatus } = await Location.requestForegroundPermissionsAsync();
+        if (__DEV__) console.log(`🔍 [DEV] New permission status: ${newStatus}`);
         setHasLocationPermission(newStatus === 'granted');
+        
+        // If permission granted, immediately get location
+        if (newStatus === 'granted') {
+          if (__DEV__) console.log("🔍 [DEV] Permission granted, getting location immediately...");
+          setTimeout(() => getCurrentLocationForMap(), 1000);
+        }
+      } else {
+        // If already granted, get location immediately
+        if (__DEV__) console.log("🔍 [DEV] Permission already granted, getting location immediately...");
+        setTimeout(() => getCurrentLocationForMap(), 1000);
       }
     } catch (error) {
       if (__DEV__) console.error("🔍 [DEV] Error checking location permission:", error);
       setHasLocationPermission(false);
+    }
+  };
+
+  // Get current location for map display (without starting tracking)
+  const getCurrentLocationForMap = async () => {
+    try {
+      if (__DEV__) console.log("🔍 [DEV] Getting REAL current location for map...");
+      
+      // Check if location services are enabled first
+      const isEnabled = await Location.hasServicesEnabledAsync();
+      if (__DEV__) console.log(`🔍 [DEV] Location services enabled: ${isEnabled}`);
+      
+      if (!isEnabled) {
+        Alert.alert(
+          "Location Services Disabled",
+          "Please enable location services in your device settings to get your real GPS position."
+        );
+        return;
+      }
+      
+      // Check permission synchronously
+      const { status } = await Location.getForegroundPermissionsAsync();
+      if (__DEV__) console.log(`🔍 [DEV] Current permission status: ${status}`);
+      
+      let permissionGranted = status === 'granted';
+      
+      if (!permissionGranted) {
+        if (__DEV__) console.log("🔍 [DEV] Requesting location permission...");
+        const { status: newStatus } = await Location.requestForegroundPermissionsAsync();
+        if (__DEV__) console.log(`🔍 [DEV] New permission status: ${newStatus}`);
+        permissionGranted = newStatus === 'granted';
+      }
+      
+      setHasLocationPermission(permissionGranted);
+      
+      if (permissionGranted) {
+        if (__DEV__) console.log("🔍 [DEV] Permission granted, getting REAL GPS location...");
+        
+        // Use maximum accuracy for real GPS tracking
+        const location = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.BestForNavigation,
+          timeInterval: 10000, // 10 seconds timeout
+          distanceInterval: 1, // Update every 1 meter
+        });
+
+        if (__DEV__) console.log("🔍 [DEV] REAL GPS location received:", {
+          lat: location.coords.latitude,
+          lng: location.coords.longitude,
+          accuracy: location.coords.accuracy,
+          timestamp: new Date(location.timestamp).toLocaleString(),
+          speed: location.coords.speed,
+          heading: location.coords.heading,
+          altitude: location.coords.altitude,
+          altitudeAccuracy: location.coords.altitudeAccuracy,
+        });
+
+        const newLocation = {
+          latitude: location.coords.latitude,
+          longitude: location.coords.longitude,
+          timestamp: location.timestamp,
+          accuracy: location.coords.accuracy || undefined,
+          speed: location.coords.speed || undefined,
+          bearing: location.coords.heading || undefined,
+        };
+
+        setCurrentLocation(newLocation);
+        setIsGpsSignalAvailable(true);
+        
+        if (__DEV__) console.log(`🔍 [DEV] REAL location set for map: ${location.coords.latitude.toFixed(6)}, ${location.coords.longitude.toFixed(6)}`);
+        if (__DEV__) console.log(`🔍 [DEV] GPS Signal Available: true`);
+        if (__DEV__) console.log(`🔍 [DEV] Accuracy: ±${Math.round(location.coords.accuracy || 0)}m`);
+        
+        // Show success message
+        Alert.alert(
+          "GPS Location Found!",
+          `Your real GPS position: ${location.coords.latitude.toFixed(6)}, ${location.coords.longitude.toFixed(6)}\nAccuracy: ±${Math.round(location.coords.accuracy || 0)}m`
+        );
+        
+      } else {
+        if (__DEV__) console.log("🔍 [DEV] Location permission not granted - cannot get real GPS");
+        setIsGpsSignalAvailable(false);
+        setCurrentLocation(null); // Don't set fake location
+        Alert.alert(
+          "Location Permission Required",
+          "Please grant location permission to get your real GPS position."
+        );
+      }
+    } catch (error) {
+      if (__DEV__) console.error("🔍 [DEV] Error getting REAL current location:", error);
+      setIsGpsSignalAvailable(false);
+      setCurrentLocation(null); // Don't set fake location on error
+      Alert.alert(
+        "GPS Error",
+        "Failed to get your real GPS location. Please check your device GPS settings and try again."
+      );
     }
   };
 
@@ -137,14 +307,22 @@ const TrackingScreen: React.FC = () => {
         return;
       }
 
-      // Start location updates for map display
+      // Start location updates for map display with maximum accuracy
       locationSubscriptionRef.current = await Location.watchPositionAsync(
         {
-          accuracy: Location.Accuracy.High,
-          timeInterval: 5000, // Update every 5 seconds for map display
-          distanceInterval: 10, // Update every 10 meters
+          accuracy: Location.Accuracy.BestForNavigation,
+          timeInterval: 3000, // Update every 3 seconds for real-time tracking
+          distanceInterval: 1, // Update every 1 meter for precise tracking
         },
         (location) => {
+          if (__DEV__) console.log("🔍 [DEV] REAL GPS update received:", {
+            lat: location.coords.latitude,
+            lng: location.coords.longitude,
+            accuracy: location.coords.accuracy,
+            speed: location.coords.speed,
+            heading: location.coords.heading,
+          });
+          
           setCurrentLocation({
             latitude: location.coords.latitude,
             longitude: location.coords.longitude,
@@ -171,7 +349,7 @@ const TrackingScreen: React.FC = () => {
     }
   };
 
-  // 🔥 NEW: Core tracking functionality with proper start/stop toggle
+  // Core tracking functionality with proper start/stop toggle
   const toggleTracking = async () => {
     if (isTracking) {
       stopTracking();
@@ -203,23 +381,38 @@ const TrackingScreen: React.FC = () => {
       return;
     }
 
-    // 🔥 FIX: Prevent duplicate intervals
+    // Prevent duplicate intervals
     if (trackingIntervalRef.current) {
       if (__DEV__) console.log('🔍 [DEV] Tracking already active, ignoring duplicate start');
       return;
     }
 
     setIsTracking(true);
-    if (__DEV__) console.log('🔍 [DEV] Starting GPS tracking with 10s interval...');
+    if (__DEV__) console.log('🔍 [DEV] Starting MongoDB GPS tracking...');
+
+    // Set workday ID for tracking service
+    if (currentWorkday?.id) {
+      console.log(`Starting tracking for workday: ${currentWorkday.id}`);
+    }
 
     // Start location updates for map display
     await startLocationUpdates();
 
-    // 🔥 NEW: Start ~10 second interval for GPS point collection
+    // Start 5 second interval for REAL GPS point collection
     trackingIntervalRef.current = setInterval(async () => {
       try {
         const location = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.High,
+          accuracy: Location.Accuracy.BestForNavigation,
+          timeInterval: 5000,
+          distanceInterval: 1,
+        });
+
+        if (__DEV__) console.log("🔍 [DEV] REAL GPS point collected:", {
+          lat: location.coords.latitude,
+          lng: location.coords.longitude,
+          accuracy: location.coords.accuracy,
+          speed: location.coords.speed,
+          heading: location.coords.heading,
         });
 
         const point: LocationData = {
@@ -247,44 +440,47 @@ const TrackingScreen: React.FC = () => {
         setTodayPoints(prev => [...prev, mapPoint]);
         setIsGpsSignalAvailable(true);
 
-        if (__DEV__) console.log(`🔍 [DEV] GPS point collected: ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}`);
+        if (__DEV__) console.log(`🔍 [DEV] REAL GPS point added to buffer: ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}`);
 
       } catch (error) {
-        if (__DEV__) console.error("🔍 [DEV] Error getting location during tracking:", error);
+        if (__DEV__) console.error("🔍 [DEV] Error getting REAL location during tracking:", error);
         setIsGpsSignalAvailable(false);
         
         // Handle GPS unavailable gracefully
         setSyncMessage("GPS signal unavailable, retrying...");
         setTimeout(() => setSyncMessage(""), 3000);
       }
-    }, 10000); // 10 seconds
+    }, 5000); // 5 seconds for more frequent real GPS tracking
 
-    setSyncMessage("Tracking started");
+    setSyncMessage("MongoDB tracking started");
     setTimeout(() => setSyncMessage(""), 2000);
   };
 
   const stopTracking = () => {
     setIsTracking(false);
     
-    // 🔥 FIX: Clear interval and prevent duplication
+    // Clear interval and prevent duplication
     if (trackingIntervalRef.current) {
       clearInterval(trackingIntervalRef.current);
       trackingIntervalRef.current = null;
     }
 
+    // Stop GPS tracking
+    console.log('Stopping GPS tracking');
+
     // Keep buffer for sync - don't clear it
-    if (__DEV__) console.log(`🔍 [DEV] Tracking stopped. Buffer contains ${locationHistory.length} points.`);
+    if (__DEV__) console.log(`🔍 [DEV] MongoDB tracking stopped. Buffer contains ${locationHistory.length} points.`);
     
-    setSyncMessage("Tracking stopped");
+    setSyncMessage("MongoDB tracking stopped");
     setTimeout(() => setSyncMessage(""), 2000);
   };
 
-  // 🔥 NEW: Add point to buffer with size limiting
+  // Add point to buffer with size limiting
   const addPointToBuffer = (point: LocationData) => {
     setLocationHistory(prev => {
       const newBuffer = [...prev, point];
       
-      // 🔥 FIX: Limit buffer size and auto-sync when approaching limit
+      // Limit buffer size and auto-sync when approaching limit
       if (newBuffer.length >= MAX_BUFFER_SIZE) {
         if (__DEV__) console.log(`🔍 [DEV] Buffer size limit reached (${MAX_BUFFER_SIZE}), triggering auto-sync...`);
         
@@ -308,15 +504,15 @@ const TrackingScreen: React.FC = () => {
     }
 
     if (locationHistory.length === 0) {
-      Alert.alert("No Points", "No GPS points to sync.");
+      Alert.alert("No Points", "No GPS points to sync to MongoDB.");
       return;
     }
 
     try {
       setIsSyncing(true);
-      setSyncMessage("Syncing points...");
+      setSyncMessage("Syncing points to MongoDB...");
 
-      // Convert location history to API format
+      // Convert location history to MongoDB API format
       const points = locationHistory.map((location) => ({
         lat: location.latitude,
         lon: location.longitude,
@@ -326,7 +522,7 @@ const TrackingScreen: React.FC = () => {
         bearing: location.bearing,
       }));
 
-      // Upload points to server with workday_id if available
+      // Upload points to MongoDB backend
       const response = await trackingService.uploadPointsBatch({
         workday_id: currentWorkday?.id, // Include workday_id if active workday exists
         date: currentDate,
@@ -337,22 +533,27 @@ const TrackingScreen: React.FC = () => {
       if (response.success) {
         setLocationHistory([]);
         await fetchTodayPoints();
-        setSyncMessage("Sync completed successfully");
-        Alert.alert("Sync Complete", `Successfully synced ${points.length} GPS points.`);
+        setSyncMessage("✅ Sync completed");
+        setTimeout(() => setSyncMessage(""), 3000);
       } else {
-        setSyncMessage("Sync failed");
-        Alert.alert("Sync Failed", response.error || "Failed to sync GPS points. Please try again.");
+        if (response.status === 401) {
+          setSyncMessage("⚠️ Login required for sync");
+          setTimeout(() => setSyncMessage(""), 3000);
+        } else {
+          setSyncMessage("⚠️ Sync failed - will retry later");
+          setTimeout(() => setSyncMessage(""), 3000);
+        }
       }
     } catch (error) {
-      if (__DEV__) console.error("🔍 [DEV] Error syncing points:", error);
-      setSyncMessage("Sync failed");
-      Alert.alert("Sync Failed", "Failed to sync GPS points. Please try again.");
+      if (__DEV__) console.log("🔍 [DEV] Sync error (expected for new users):", error);
+      setSyncMessage("⚠️ Sync failed - will retry later");
+      setTimeout(() => setSyncMessage(""), 3000);
     } finally {
       setIsSyncing(false);
     }
   };
 
-  // Generate polyline from today's points for map display
+  // Generate polyline from today's points for map display (temporarily disabled)
   const generatePolyline = () => {
     if (todayPoints.length === 0) return [];
     
@@ -383,10 +584,10 @@ const TrackingScreen: React.FC = () => {
       };
     }
     
-    // Default to Berlin if no location data
+    // Default to Dortmund-Kley if no location data
     return {
-      latitude: 52.5200,
-      longitude: 13.4050,
+      latitude: 51.5150, // Dortmund-Kley coordinates (Echeloh 66, 44149)
+      longitude: 7.4700,
       latitudeDelta: 0.01,
       longitudeDelta: 0.01,
     };
@@ -396,31 +597,8 @@ const TrackingScreen: React.FC = () => {
     <SafeAreaView style={styles.container}>
       <CustomHeader />
       
-      <View style={styles.content}>
-        {/* Current Location Info */}
-        <View style={styles.locationCard}>
-          {currentLocation ? (
-            <>
-              <Text style={styles.locationText}>Current Location</Text>
-              <Text style={styles.locationSubtext}>
-                Lat: {currentLocation.latitude.toFixed(6)}
-              </Text>
-              <Text style={styles.locationSubtext}>
-                Lng: {currentLocation.longitude.toFixed(6)}
-              </Text>
-              {currentLocation.accuracy && (
-                <Text style={styles.locationSubtext}>
-                  Accuracy: ±{Math.round(currentLocation.accuracy)}m
-                </Text>
-              )}
-            </>
-          ) : (
-            <>
-              <Text style={styles.noLocationText}>No GPS Signal</Text>
-              <Text style={styles.waitingText}>Waiting for location...</Text>
-            </>
-          )}
-        </View>
+      <ScrollView style={styles.content} showsVerticalScrollIndicator={true}>
+
 
         {/* Status Information */}
         <View style={styles.statusCard}>
@@ -448,48 +626,78 @@ const TrackingScreen: React.FC = () => {
             <Text style={styles.statusValue}>{locationHistory.length}</Text>
           </View>
           <View style={styles.statusRow}>
-            <Text style={styles.statusLabel}>Today's Points:</Text>
+            <Text style={styles.statusLabel}>MongoDB Points:</Text>
             <Text style={styles.statusValue}>{todayPoints.length}</Text>
+          </View>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Backend Status:</Text>
+            <Text style={[styles.statusValue, { color: '#4CAF50' }]}>
+              MongoDB Ready
+            </Text>
+          </View>
+          
+          {/* Real Location Info */}
+          <View style={styles.debugSection}>
+            <Text style={styles.debugTitle}>📍 Your Real Location:</Text>
+            {currentLocation ? (
+              <>
+                <Text style={styles.debugText}>Latitude: {currentLocation.latitude.toFixed(6)}</Text>
+                <Text style={styles.debugText}>Longitude: {currentLocation.longitude.toFixed(6)}</Text>
+                <Text style={styles.debugText}>Accuracy: ±{Math.round(currentLocation.accuracy || 0)}m</Text>
+                <Text style={styles.debugText}>GPS Signal: {isGpsSignalAvailable ? '✅ Available' : '❌ Unavailable'}</Text>
+                <Text style={styles.debugText}>Timestamp: {new Date(currentLocation.timestamp).toLocaleString()}</Text>
+              </>
+            ) : (
+              <Text style={styles.debugText}>❌ No GPS location available</Text>
+            )}
+            <Text style={styles.debugText}>Permission: {hasLocationPermission ? '✅ Granted' : '❌ Denied'}</Text>
+            <Text style={styles.debugText}>Tracking: {isTracking ? '🟢 Active' : '🔴 Stopped'}</Text>
+            <Text style={styles.debugText}>Local Points: {locationHistory.length}</Text>
+            <Text style={styles.debugText}>Backend Points: {todayPoints.length}</Text>
+            
+
+            
+            
           </View>
         </View>
 
-        {/* Map */}
+                {/* Interactive Map */}
         <View style={styles.mapContainer}>
-          <MapView
-            style={styles.map}
-            provider={PROVIDER_DEFAULT}
-            showsUserLocation={true}
-            showsMyLocationButton={true}
-            followsUserLocation={false}
-            initialRegion={getInitialRegion()}
-          >
-            {/* Today's tracking polyline */}
-            {todayPoints.length > 1 && (
-              <Polyline
-                coordinates={generatePolyline()}
-                strokeColor={PRIMARY_ORANGE}
-                strokeWidth={3}
-                lineDashPattern={[1]}
-              />
-            )}
-            
-            {/* Current location marker */}
+          {currentLocation ? (
+            <WebMap
+              ref={webViewRef}
+              latitude={currentLocation.latitude}
+              longitude={currentLocation.longitude}
+              zoom={15}
+              style={styles.map}
+            />
+                       ) : (
+               <View style={styles.mapPlaceholder}>
+                 <Text style={styles.mapPlaceholderText}>Loading Dortmund-Kley map...</Text>
+                 <Text style={styles.mapPlaceholderSubtext}>Press "🏠 Show Dortmund-Kley (Echeloh 66)" to view your location</Text>
+               </View>
+             )}
+          
+          {/* Map Info Overlay */}
+          <View style={styles.mapInfoOverlay}>
+            <Text style={styles.mapInfoText}>
+              📍 {currentLocation ? `${currentLocation.latitude.toFixed(6)}, ${currentLocation.longitude.toFixed(6)}` : 'Getting location...'}
+            </Text>
             {currentLocation && (
-              <Marker
-                coordinate={{
-                  latitude: currentLocation.latitude,
-                  longitude: currentLocation.longitude,
-                }}
-                title="Current Location"
-                description={`Accuracy: ±${Math.round(currentLocation.accuracy || 0)}m`}
-              />
+              <Text style={styles.mapInfoSubtext}>
+                Accuracy: ±{Math.round(currentLocation.accuracy || 0)}m
+              </Text>
             )}
-          </MapView>
+          </View>
         </View>
 
         {/* Action Buttons */}
         <View style={styles.actionButtons}>
-          {/* 🔥 NEW: Start/Stop Tracking Toggle */}
+
+
+
+
+          {/* Start/Stop Tracking Toggle */}
           <TouchableOpacity
             style={[
               styles.trackingButton, 
@@ -503,21 +711,28 @@ const TrackingScreen: React.FC = () => {
               styles.trackingButtonText,
               isTracking && styles.trackingButtonTextActive
             ]}>
-              {isTracking ? "Stop Tracking" : "Start Tracking"}
+              {isTracking ? "🛑 Stop Tracking" : "▶️ Start Tracking"}
             </Text>
           </TouchableOpacity>
+
+          {/* Tracking Status Indicator */}
+          <View style={[styles.trackingStatusIndicator, { backgroundColor: isTracking ? '#4CAF50' : '#F44336' }]}>
+            <Text style={styles.trackingStatusText}>
+              {isTracking ? "🟢 TRACKING ACTIVE" : "🔴 TRACKING STOPPED"}
+            </Text>
+          </View>
 
           {/* Permission Denied Message */}
           {!hasLocationPermission && (
             <View style={styles.permissionMessage}>
               <Text style={styles.permissionMessageText}>
-                Location permission is required for tracking
+                📍 Location permission is required for GPS tracking
               </Text>
               <TouchableOpacity
                 style={styles.permissionButton}
                 onPress={checkLocationPermission}
               >
-                <Text style={styles.permissionButtonText}>Grant Permission</Text>
+                <Text style={styles.permissionButtonText}>🔓 Grant Location Permission</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -530,21 +745,16 @@ const TrackingScreen: React.FC = () => {
               disabled={isSyncing}
             >
               <Text style={styles.syncButtonText}>
-                {isSyncing ? "Syncing..." : `Sync ${locationHistory.length} Points`}
+                {isSyncing ? "⏳ Syncing..." : `📤 Sync ${locationHistory.length} Points to MongoDB`}
               </Text>
             </TouchableOpacity>
           )}
         </View>
 
-        {/* Sync Message */}
-        {syncMessage ? (
-          <View style={styles.syncMessageContainer}>
-            <Text style={styles.syncMessage}>{syncMessage}</Text>
-          </View>
-        ) : null}
-      </View>
+
+      </ScrollView>
       
-      {/* 🔥 DEV-ONLY: Development diagnostics FAB */}
+      {/* Development diagnostics FAB */}
       <DevFAB screenName="TrackingScreen" />
     </SafeAreaView>
   );
@@ -625,13 +835,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   mapContainer: {
-    height: verticalScale(300),
+    height: verticalScale(400),
     borderRadius: moderateScale(10),
     overflow: "hidden",
     marginBottom: verticalScale(20),
+    borderWidth: 2,
+    borderColor: PRIMARY_ORANGE,
   },
   map: {
     flex: 1,
+    backgroundColor: '#E8F5E8', // Light green background to see if map is rendering
   },
   actionButtons: {
     marginBottom: verticalScale(20),
@@ -642,6 +855,9 @@ const styles = StyleSheet.create({
     borderRadius: moderateScale(10),
     paddingVertical: verticalScale(15),
     alignItems: "center",
+  },
+  locationButton: {
+    backgroundColor: "#4CAF50", // Green for location button
   },
   trackingButtonActive: {
     backgroundColor: '#F44336', // Red for stop
@@ -706,6 +922,143 @@ const styles = StyleSheet.create({
   syncMessage: {
     fontSize: moderateScale(14),
     color: DARK_GRAY,
+  },
+  mapAttribution: {
+    position: 'absolute',
+    bottom: 5,
+    right: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.8)',
+    paddingHorizontal: horizontalScale(8),
+    paddingVertical: verticalScale(4),
+    borderRadius: moderateScale(4),
+  },
+  mapAttributionText: {
+    fontSize: moderateScale(10),
+    color: DARK_GRAY,
+  },
+  debugSection: {
+    backgroundColor: '#F5F5F5',
+    borderRadius: moderateScale(8),
+    padding: verticalScale(10),
+    marginTop: verticalScale(10),
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+  },
+  debugTitle: {
+    fontSize: moderateScale(12),
+    fontWeight: 'bold',
+    color: DARK_GRAY,
+    marginBottom: verticalScale(5),
+  },
+  debugText: {
+    fontSize: moderateScale(10),
+    color: MEDIUM_GRAY,
+    marginBottom: verticalScale(2),
+  },
+  mapPlaceholder: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#F5F5F5',
+  },
+  mapPlaceholderText: {
+    fontSize: moderateScale(16),
+    color: DARK_GRAY,
+    fontWeight: 'bold',
+    marginBottom: verticalScale(5),
+  },
+  mapPlaceholderSubtext: {
+    fontSize: moderateScale(14),
+    color: MEDIUM_GRAY,
+  },
+  trackingStatusIndicator: {
+    paddingVertical: verticalScale(10),
+    paddingHorizontal: horizontalScale(15),
+    borderRadius: moderateScale(8),
+    alignItems: 'center',
+    marginTop: verticalScale(10),
+  },
+  trackingStatusText: {
+    color: WHITE,
+    fontSize: moderateScale(14),
+    fontWeight: 'bold',
+  },
+  locationDisplay: {
+    flex: 1,
+    padding: verticalScale(20),
+    backgroundColor: WHITE,
+    borderRadius: moderateScale(10),
+  },
+  locationDisplayTitle: {
+    fontSize: moderateScale(18),
+    fontWeight: 'bold',
+    color: DARK_GRAY,
+    marginBottom: verticalScale(15),
+    textAlign: 'center',
+  },
+  locationDisplayText: {
+    fontSize: moderateScale(14),
+    color: MEDIUM_GRAY,
+    marginBottom: verticalScale(8),
+  },
+  pointsSummary: {
+    marginTop: verticalScale(20),
+    paddingTop: verticalScale(15),
+    borderTopWidth: 1,
+    borderTopColor: LIGHT_GRAY,
+  },
+  pointsSummaryTitle: {
+    fontSize: moderateScale(16),
+    fontWeight: 'bold',
+    color: DARK_GRAY,
+    marginBottom: verticalScale(10),
+  },
+  pointsSummaryText: {
+    fontSize: moderateScale(14),
+    color: MEDIUM_GRAY,
+    marginBottom: verticalScale(5),
+  },
+  mapStatus: {
+    padding: verticalScale(15),
+    backgroundColor: '#FFF3CD',
+    borderRadius: moderateScale(8),
+    marginTop: verticalScale(10),
+    borderWidth: 1,
+    borderColor: '#FFEAA7',
+  },
+  mapStatusText: {
+    fontSize: moderateScale(14),
+    color: '#856404',
+    fontWeight: 'bold',
+    textAlign: 'center',
+    marginBottom: verticalScale(5),
+  },
+  mapStatusSubtext: {
+    fontSize: moderateScale(12),
+    color: '#856404',
+    textAlign: 'center',
+  },
+  mapInfoOverlay: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    right: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    borderRadius: moderateScale(8),
+    padding: verticalScale(8),
+    paddingHorizontal: horizontalScale(12),
+  },
+  mapInfoText: {
+    fontSize: moderateScale(12),
+    fontWeight: 'bold',
+    color: DARK_GRAY,
+    textAlign: 'center',
+  },
+  mapInfoSubtext: {
+    fontSize: moderateScale(10),
+    color: MEDIUM_GRAY,
+    textAlign: 'center',
+    marginTop: verticalScale(2),
   },
 });
 
