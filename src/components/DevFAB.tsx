@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import { Icon } from '@rneui/themed';
 import DevReportModal from './DevReportModal';
+import NetworkTest from './NetworkTest';
 import {
   PRIMARY_ORANGE,
   WHITE,
@@ -18,6 +19,7 @@ interface DevFABProps {
 
 const DevFAB: React.FC<DevFABProps> = ({ screenName }) => {
   const [modalVisible, setModalVisible] = useState(false);
+  const [networkTestVisible, setNetworkTestVisible] = useState(false);
 
   if (!__DEV__) return null;
 
@@ -36,11 +38,28 @@ const DevFAB: React.FC<DevFABProps> = ({ screenName }) => {
         />
       </TouchableOpacity>
 
+      <TouchableOpacity
+        style={[styles.fab, { bottom: verticalScale(160) }]}
+        onPress={() => setNetworkTestVisible(true)}
+        activeOpacity={0.8}
+      >
+        <Icon
+          name="wifi"
+          type="ionicon"
+          size={moderateScale(20)}
+          color={WHITE}
+        />
+      </TouchableOpacity>
+
       <DevReportModal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
         screenName={screenName}
       />
+
+      {networkTestVisible && (
+        <NetworkTest onClose={() => setNetworkTestVisible(false)} />
+      )}
     </>
   );
 };

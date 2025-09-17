@@ -15,6 +15,7 @@ import { initializeActivitiesService } from "@/services/Activities";
 import { initializeActivityLogsService } from "@/services/ActivityLogs";
 import { initializeTrackingService } from "@/services/Tracking";
 import { initializeUploadsService } from "@/services/Uploads";
+import { initializeSessionsService } from "@/services/Sessions";
 
 import { logout } from "@/store/slices/authSlice";
 import { useAppDispatch } from "@/store/hooks";
@@ -24,8 +25,8 @@ import { Platform } from "react-native";
 
 // 🔥 ENHANCED: Use proper network mapping for development
 const API_BASE_URL = Platform.OS === "android"
-  ? "http://10.0.2.2:8000" // Android emulator mapping to localhost:8000
-  : "http://localhost:8000"; // iOS simulator can use localhost directly
+  ? "http://192.168.178.157:8000" // Real Android device - use computer's IP
+  : "http://192.168.178.157:8000"; // Real iOS device - use computer's IP
 
 interface AxiosContextType {
   axiosInstance: AxiosInstance;
@@ -68,6 +69,7 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
         initializeActivityLogsService(axiosInstance);
         initializeTrackingService(axiosInstance);
         initializeUploadsService(axiosInstance);
+        initializeSessionsService(axiosInstance);
         
         // Background tracking service removed
         // SQLite storage service removed - using MongoDB backend instead

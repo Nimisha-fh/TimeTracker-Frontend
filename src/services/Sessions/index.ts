@@ -1,12 +1,13 @@
-import {
-  ApiResponse,
-  BackendResponse,
-  parseBackendResponse,
-  handleNetworkError,
-  ResponseCodes,
-} from "@/utils/responseHandler";
+import { AxiosInstance } from "axios";
 
-import apiClient from '../api';
+export interface ApiResponse<T = any> {
+  success: boolean;
+  data?: T;
+  message?: string;
+  error?: string;
+  status?: number;
+  customCode?: string | number;
+}
 
 export interface Session {
   id: string;
@@ -47,37 +48,10 @@ export interface SessionsListResponse {
 }
 
 class SessionsService {
-  private async makeRequest<T>(
-    endpoint: string,
-    method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET',
-    data?: any
-  ): Promise<ApiResponse<T>> {
-    try {
-      const response = await apiClient.request({
-        url: endpoint,
-        method,
-        data,
-      });
+  private axiosInstance: AxiosInstance;
 
-      return parseBackendResponse(response, response.data);
-    } catch (error: any) {
-      if (error.response) {
-        return parseBackendResponse(error.response, error.response.data);
-      }
-      return handleNetworkError();
-    }
-  }
-
-  private async getAuthHeaders(): Promise<HeadersInit> {
-    // This would typically get the token from your auth service
-    const token = await this.getAccessToken();
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  }
-
-  private async getAccessToken(): Promise<string | null> {
-    // This would typically get the token from AsyncStorage or your auth service
-    // For now, returning null - you'll need to implement this
-    return null;
+  constructor(axiosInstance: AxiosInstance) {
+    this.axiosInstance = axiosInstance;
   }
 
   async getSessions(
@@ -85,104 +59,257 @@ class SessionsService {
     perPage: number = 50,
     status?: string
   ): Promise<ApiResponse<SessionsListResponse>> {
-    const headers = await this.getAuthHeaders();
-    const params = new URLSearchParams({
-      page: page.toString(),
-      per_page: perPage.toString(),
-    });
+    try {
+      const params = new URLSearchParams({
+        page: page.toString(),
+        per_page: perPage.toString(),
+      });
 
-    if (status) {
-      params.append("status", status);
+      if (status) {
+        params.append("status", status);
+      }
+
+      const response = await this.axiosInstance.get(`/sessions/?${params}`);
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Get sessions error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to get sessions";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
     }
-
-    return this.makeRequest<SessionsListResponse>(`/sessions/?${params}`, {
-      method: "GET",
-      headers,
-    });
   }
 
   async createSession(
     sessionData: CreateSessionRequest
   ): Promise<ApiResponse<{ session: Session }>> {
-    const headers = await this.getAuthHeaders();
-    return this.makeRequest<{ session: Session }>("/sessions/", {
-      method: "POST",
-      headers,
-      body: JSON.stringify(sessionData),
-    });
+    try {
+      const response = await this.axiosInstance.post("/sessions/", sessionData);
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Create session error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to create session";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
   }
 
   async getSession(
     sessionId: string
   ): Promise<ApiResponse<{ session: Session }>> {
-    const headers = await this.getAuthHeaders();
-    return this.makeRequest<{ session: Session }>(`/sessions/${sessionId}`, {
-      method: "GET",
-      headers,
-    });
+    try {
+      const response = await this.axiosInstance.get(`/sessions/${sessionId}`);
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Get session error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to get session";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
   }
 
   async updateSession(
     sessionId: string,
     sessionData: UpdateSessionRequest
   ): Promise<ApiResponse<{ session: Session }>> {
-    const headers = await this.getAuthHeaders();
-    return this.makeRequest<{ session: Session }>(`/sessions/${sessionId}`, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify(sessionData),
-    });
+    try {
+      const response = await this.axiosInstance.put(`/sessions/${sessionId}`, sessionData);
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Update session error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to update session";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
   }
 
   async deleteSession(
     sessionId: string
   ): Promise<ApiResponse<{ message: string }>> {
-    const headers = await this.getAuthHeaders();
-    return this.makeRequest<{ message: string }>(`/sessions/${sessionId}`, {
-      method: "DELETE",
-      headers,
-    });
+    try {
+      const response = await this.axiosInstance.delete(`/sessions/${sessionId}`);
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Delete session error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to delete session";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
   }
 
   async completeSession(
     sessionId: string
   ): Promise<ApiResponse<{ session: Session }>> {
-    const headers = await this.getAuthHeaders();
-    return this.makeRequest<{ session: Session }>(
-      `/sessions/${sessionId}/complete`,
-      {
-        method: "POST",
-        headers,
-      }
-    );
+    try {
+      const response = await this.axiosInstance.post(`/sessions/${sessionId}/complete`);
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Complete session error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to complete session";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
   }
 
   async pauseSession(
     sessionId: string
   ): Promise<ApiResponse<{ session: Session }>> {
-    const headers = await this.getAuthHeaders();
-    return this.makeRequest<{ session: Session }>(
-      `/sessions/${sessionId}/pause`,
-      {
-        method: "POST",
-        headers,
-      }
-    );
+    try {
+      const response = await this.axiosInstance.post(`/sessions/${sessionId}/pause`);
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Pause session error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to pause session";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
   }
 
   async resumeSession(
     sessionId: string
   ): Promise<ApiResponse<{ session: Session }>> {
-    const headers = await this.getAuthHeaders();
-    return this.makeRequest<{ session: Session }>(
-      `/sessions/${sessionId}/resume`,
-      {
-        method: "POST",
-        headers,
-      }
-    );
+    try {
+      const response = await this.axiosInstance.post(`/sessions/${sessionId}/resume`);
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Resume session error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to resume session";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
   }
 }
 
-export const sessionsService = new SessionsService();
-export default sessionsService;
+let sessionsServiceInstance: SessionsService | null = null;
+
+export const initializeSessionsService = (axiosInstance: AxiosInstance) => {
+  sessionsServiceInstance = new SessionsService(axiosInstance);
+};
+
+export const getSessionsService = (): SessionsService => {
+  if (!sessionsServiceInstance) {
+    throw new Error(
+      "SessionsService not initialized. Call initializeSessionsService first."
+    );
+  }
+  return sessionsServiceInstance;
+};
