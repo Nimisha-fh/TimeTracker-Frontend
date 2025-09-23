@@ -28,12 +28,12 @@ import { useActivityLogsService, DayLogsResponse } from "@/services/ActivityLogs
 import { 
   epochToBerlinDate, 
   epochToBerlinTime, 
+  epochToBerlinTimeWithSeconds,
   formatDuration, 
   getTodayBerlinDate,
   epochToBerlinDateWithDay 
 } from "@/utils/timeUtils";
 import { devReport } from "@/utils/devReport";
-import DevFAB from "@/components/DevFAB";
 
 const AnalyticsScreen: React.FC = () => {
   const [dayLogs, setDayLogs] = useState<DayLogsResponse | null>(null);
@@ -204,8 +204,8 @@ const AnalyticsScreen: React.FC = () => {
     if (!dayLogs?.workday) return null;
 
     const { workday } = dayLogs;
-    const startTime = epochToBerlinTime(workday.start_ts);
-    const endTime = workday.end_ts ? epochToBerlinTime(workday.end_ts) : "—";
+    const startTime = epochToBerlinTimeWithSeconds(workday.start_ts);
+    const endTime = workday.end_ts ? epochToBerlinTimeWithSeconds(workday.end_ts) : "—";
     const totalWorked = formatDuration(workday.total_duration_seconds || 0);
 
     return (
@@ -272,7 +272,7 @@ const AnalyticsScreen: React.FC = () => {
             color={MEDIUM_GRAY}
           />
           <Text style={styles.timeText}>
-            {epochToBerlinTime(activity.start_ts)} - {activity.end_ts ? epochToBerlinTime(activity.end_ts) : "—"}
+            {epochToBerlinTimeWithSeconds(activity.start_ts)} - {activity.end_ts ? epochToBerlinTimeWithSeconds(activity.end_ts) : "—"}
           </Text>
         </View>
 
@@ -428,13 +428,13 @@ const AnalyticsScreen: React.FC = () => {
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Start Time:</Text>
                   <Text style={styles.detailValue}>
-                    {epochToBerlinTime(selectedActivity.start_ts)}
+                    {epochToBerlinTimeWithSeconds(selectedActivity.start_ts)}
                   </Text>
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>End Time:</Text>
                   <Text style={styles.detailValue}>
-                    {selectedActivity.end_ts ? epochToBerlinTime(selectedActivity.end_ts) : "—"}
+                    {selectedActivity.end_ts ? epochToBerlinTimeWithSeconds(selectedActivity.end_ts) : "—"}
                   </Text>
                 </View>
                 <View style={styles.detailRow}>
@@ -470,8 +470,6 @@ const AnalyticsScreen: React.FC = () => {
         </SafeAreaView>
               </Modal>
         
-        {/* 🔥 DEV-ONLY: Development diagnostics FAB */}
-        <DevFAB screenName="AnalyticsScreen" />
       </SafeAreaView>
     );
 };

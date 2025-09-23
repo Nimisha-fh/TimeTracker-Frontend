@@ -5,11 +5,13 @@ import { createStackNavigator } from "@react-navigation/stack";
 import { RootStackParamList } from "./types";
 import AuthNavigator from "./AuthNavigator";
 import MainNavigator from "./MainNavigator";
-import { useAppSelector, useAppDispatch } from "../store/hooks";
+import AdminLoginScreen from "@/screens/auth/AdminLoginScreen";
+import AdminDashboard from "@/screens/AdminDashboard";
+import { useAppSelector, useAppDispatch } from "@/store/hooks";
 import {
   checkAuthStatus,
   refreshTokenAndGetProfile,
-} from "../store/slices/authSlice";
+} from "@/store/slices/authSlice";
 import {
   View,
   Text,
@@ -24,10 +26,10 @@ import {
   MEDIUM_GRAY,
   LIGHT_GRAY,
   WHITE,
-} from "../constants/colors";
-import { horizontalScale, verticalScale, moderateScale } from "../utils/scaleUtils";
-import { secureTokenStorage } from "../utils/secureStorage";
-import { getSharedTimerService } from "../services/SharedTimer";
+} from "@/constants/colors";
+import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
+import { secureTokenStorage } from "@/utils/secureStorage";
+import { getSharedTimerService } from "@/services/SharedTimer";
 
 const Stack = createStackNavigator<RootStackParamList>();
 
@@ -155,6 +157,9 @@ const RootNavigator: React.FC = () => {
           // ❌ Token missing/invalid → navigate to AuthStack (Login/Register)
           <Stack.Screen name="Auth" component={AuthNavigator} />
         )}
+        {/* Admin Routes */}
+        <Stack.Screen name="AdminLogin" component={AdminLoginScreen} />
+        <Stack.Screen name="AdminDashboard" component={AdminDashboard} />
       </Stack.Navigator>
     </NavigationContainer>
   );

@@ -20,7 +20,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import CustomHeader from "@/components/CustomHeader";
 import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
-import { validateAndConvertTimestamp, epochToBerlinDateTime, formatDuration } from "@/utils/timeUtils";
+import { validateAndConvertTimestamp, epochToBerlinDateTime, epochToBerlinTimeWithSeconds, formatDuration } from "@/utils/timeUtils";
 import {
   PRIMARY_ORANGE,
   DARK_GRAY,
@@ -32,15 +32,16 @@ import {
 import { useAppSelector, useAppDispatch } from "@/store/hooks";
 import { getActivitiesService } from "@/services/Activities";
 import { activityLogsService } from "@/services/ActivityLogs";
+import { getAdminService, AdminActivity } from "@/services/AdminService";
 import { 
   getCurrentWorkday as getWorkdayState, 
   startWorkday as startWorkdayAction,
   endWorkday as endWorkdayAction
 } from "@/store/slices/workdaySlice";
 import { devReport } from "@/utils/devReport";
-import DevFAB from "@/components/DevFAB";
 import { getUploadsService } from "@/services/Uploads";
 import { getSharedTimerService } from "@/services/SharedTimer";
+import ActivityRequirementsModal from "@/components/ActivityRequirementsModal";
 
 interface MainAppScreenProps {
   navigation: any;
@@ -52,6 +53,9 @@ interface ActivityState {
   time: number; // seconds
   startTime: number | null; // epoch ms
   isSelected: boolean;
+  requiresReason?: boolean;
+  requiresImage?: boolean;
+  imageUri?: string | null;
 }
 
 interface WorkdaySummary {
@@ -64,12 +68,12 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const dispatch = useAppDispatch();
   const { user, authReady, isAuthenticated } = useAppSelector((state) => state.auth);
   const { currentWorkday, isActive: isWorkdayActive, loading: workdayLoading } = useAppSelector((state) => state.workday);
-
+  
   const [workdayStartTime, setWorkdayStartTime] = useState<number | null>(null);
   const [workdayDuration, setWorkdayDuration] = useState(0);
   const sharedTimerService = getSharedTimerService();
   const [workdaySummary, setWorkdaySummary] = useState<WorkdaySummary | null>(null);
-
+  
   const workdayId = currentWorkday?.id || null;
 
   React.useEffect(() => {
@@ -79,23 +83,51 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     }
   }, [authReady, isAuthenticated, user, workdayId]);
 
-  const [currentActivity, setCurrentActivity] = useState<string | null>(null);
-  const [activities, setActivities] = useState<Record<string, ActivityState>>({
-    Walking: { id: null, isActive: false, time: 0, startTime: null, isSelected: false },
-    Waiting: { id: null, isActive: false, time: 0, startTime: null, isSelected: false },
-    Assembly: { id: null, isActive: false, time: 0, startTime: null, isSelected: false },
-    "Quality Task": { id: null, isActive: false, time: 0, startTime: null, isSelected: false },
-    Pause: { id: null, isActive: false, time: 0, startTime: null, isSelected: false },
-    Notify: { id: null, isActive: false, time: 0, startTime: null, isSelected: false },
-  });
 
-  const [waitingReason, setWaitingReason] = useState("");
-  const [waitingPhoto, setWaitingPhoto] = useState<string | null>(null);
-  const [pausePhoto, setPausePhoto] = useState<string | null>(null);
-  const [notifyPhoto, setNotifyPhoto] = useState<string | null>(null);
+  // Load admin activities when component mounts
+  React.useEffect(() => {
+    if (authReady && isAuthenticated) {
+      loadAdminActivities();
+    }
+  }, [authReady, isAuthenticated]);
+
+  // Sync activity state when workday is active
+  React.useEffect(() => {
+    if (workdayId && isWorkdayActive) {
+      // Sync activity state after a short delay to ensure admin activities are loaded
+      const timer = setTimeout(() => {
+        syncActivityState();
+      }, 1000);
+      
+      return () => clearTimeout(timer);
+    }
+  }, [workdayId, isWorkdayActive]);
+
+  const [currentActivity, setCurrentActivity] = useState<string | null>(null);
+  const [adminActivities, setAdminActivities] = useState<AdminActivity[]>([]);
+  const [isLoadingAdminActivities, setIsLoadingAdminActivities] = useState(true);
+  const [activities, setActivities] = useState<Record<string, ActivityState>>({});
+
 
   const [pendingSelection, setPendingSelection] = useState<string | null>(null);
+  const [pendingReason, setPendingReason] = useState<string>("");
+  const [pendingPhoto, setPendingPhoto] = useState<string | null>(null);
+  const [requirementsModalVisible, setRequirementsModalVisible] = useState(false);
+  const [selectedActivityForRequirements, setSelectedActivityForRequirements] = useState<string>("");
   const userInteractingRef = useRef<boolean>(false);
+
+  // Debug modal state
+  React.useEffect(() => {
+    if (__DEV__) {
+      console.log(`🔍 [DEV] Modal state changed:`, {
+        visible: requirementsModalVisible,
+        activityName: selectedActivityForRequirements,
+        requiresReason: activities[selectedActivityForRequirements]?.requiresReason || false,
+        requiresPhoto: activities[selectedActivityForRequirements]?.requiresImage || false
+      });
+    }
+  }, [requirementsModalVisible, selectedActivityForRequirements, activities]);
+
 
   const [isLoading, setIsLoading] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
@@ -117,13 +149,187 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const workdayTimerRef = useRef<NodeJS.Timeout | null>(null);
   const activityTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-  const activityTypeMapping = {
-    Walking: "walking",
-    Waiting: "waiting",
-    Assembly: "assembly",
-    "Quality Task": "quality_task",
-    Pause: "pause",
-    Notify: "notify",
+  // Load admin activities
+  const loadAdminActivities = async () => {
+    try {
+      const adminService = getAdminService();
+      const response = await adminService.getUserActivities();
+      
+      if (response.success && response.data && response.data.activities) {
+        setAdminActivities(response.data.activities);
+        
+        // Initialize activities state with ONLY admin activities
+        const initialActivities: Record<string, ActivityState> = {};
+        response.data.activities.forEach(activity => {
+          initialActivities[activity.name] = {
+            id: null,
+            isActive: false,
+            time: 0,
+            startTime: null,
+            isSelected: false,
+            requiresReason: activity.requires_reason,
+            requiresImage: activity.requires_photo,
+            imageUri: null,
+          };
+        });
+        
+        setActivities(initialActivities);
+        
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Loaded ${response.data.activities.length} admin activities:`, response.data.activities);
+          console.log(`🔍 [DEV] Initialized activities state:`, initialActivities);
+        }
+      } else {
+        // Use fallback activities if no admin activities available
+        console.log('No admin activities available, using fallback');
+        const fallbackActivities: AdminActivity[] = [
+          {
+            id: "1",
+            name: "Assembly",
+            type: "assembly",
+            is_active: true,
+            requires_reason: false,
+            requires_photo: false,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "2",
+            name: "Quality Check",
+            type: "quality_task",
+            is_active: true,
+            requires_reason: true,
+            requires_photo: false,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "3",
+            name: "Machine Setup",
+            type: "notify",
+            is_active: true,
+            requires_reason: false,
+            requires_photo: true,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          {
+            id: "4",
+            name: "Complex Task",
+            type: "assembly",
+            is_active: true,
+            requires_reason: true,
+            requires_photo: true,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+        ];
+        setAdminActivities(fallbackActivities);
+        
+        // Initialize activities state with fallback activities
+        const initialActivities: Record<string, ActivityState> = {};
+        fallbackActivities.forEach(activity => {
+          initialActivities[activity.name] = {
+            id: null,
+            isActive: false,
+            time: 0,
+            startTime: null,
+            isSelected: false,
+            requiresReason: activity.requires_reason,
+            requiresImage: activity.requires_photo,
+            imageUri: null,
+          };
+        });
+        
+        setActivities(initialActivities);
+        
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Using fallback activities:`, fallbackActivities);
+          console.log(`🔍 [DEV] Initialized fallback activities state:`, initialActivities);
+        }
+      }
+    } catch (error) {
+      console.error('Error loading admin activities:', error);
+      // Use fallback activities on error
+      const fallbackActivities: AdminActivity[] = [
+        {
+          id: "1",
+          name: "Assembly",
+          type: "assembly",
+          is_active: true,
+          requires_reason: false,
+          requires_photo: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+        {
+          id: "2",
+          name: "Quality Check",
+          type: "quality_task",
+          is_active: true,
+          requires_reason: true,
+          requires_photo: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+        {
+          id: "3",
+          name: "Machine Setup",
+          type: "notify",
+          is_active: true,
+          requires_reason: false,
+          requires_photo: true,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+        {
+          id: "4",
+          name: "Complex Task",
+          type: "assembly",
+          is_active: true,
+          requires_reason: true,
+          requires_photo: true,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ];
+      setAdminActivities(fallbackActivities);
+      
+      // Initialize activities state with fallback activities
+      const initialActivities: Record<string, ActivityState> = {};
+      fallbackActivities.forEach(activity => {
+        initialActivities[activity.name] = {
+          id: null,
+          isActive: false,
+          time: 0,
+          startTime: null,
+          isSelected: false,
+          requiresReason: activity.requires_reason,
+          requiresImage: activity.requires_photo,
+          imageUri: null,
+        };
+      });
+      
+      setActivities(initialActivities);
+      
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Using error fallback activities:`, fallbackActivities);
+        console.log(`🔍 [DEV] Initialized error fallback activities state:`, initialActivities);
+      }
+    } finally {
+      setIsLoadingAdminActivities(false);
+    }
+  };
+
+
+  // Get activity type mapping dynamically from admin activities
+  const getActivityTypeMapping = (): Record<string, string> => {
+    const mapping: Record<string, string> = {};
+    adminActivities.forEach(activity => {
+      mapping[activity.name] = activity.type;
+    });
+    
+    return mapping;
   };
 
   const formatTime = (seconds: number | null | undefined): string => {
@@ -185,7 +391,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
       showToast('Uploading photo...');
       const response = await uploadsService.uploadPhoto(file, context, workdayId || undefined);
-
+      
       if (response.success && response.data) {
         const photoUrl = response.data.photo_url;
         if (!photoUrl || typeof photoUrl !== 'string' || photoUrl.trim() === '') {
@@ -232,28 +438,6 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     }
   };
 
-  const handleCameraCapture = async () => {
-    try {
-      const { status } = await ImagePicker.requestCameraPermissionsAsync();
-      if (status !== 'granted') {
-        showToast('Camera permission is required for Notify activity');
-        return;
-      }
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.8,
-      });
-      if (!result.canceled && result.assets[0]) {
-        const photoUrl = await uploadPhoto(result.assets[0].uri, "notify");
-        if (photoUrl) setNotifyPhoto(photoUrl);
-      }
-    } catch (error) {
-      if (__DEV__) console.error('🔍 [DEV] Error capturing photo:', error);
-      showToast('Failed to capture photo. Please try again.');
-    }
-  };
 
   const clearAllTimers = () => {
     if (workdayTimerRef.current) {
@@ -273,7 +457,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 
   const didRestoreRef = useRef<Set<string>>(new Set());
   const newlyStartedWorkdayRef = useRef<string | null>(null);
-
+  
   useEffect(() => {
     if (currentWorkday && isWorkdayActive && workdayId && !didRestoreRef.current.has(workdayId)) {
       if (newlyStartedWorkdayRef.current === workdayId || newlyStartedWorkdayRef.current === 'NEW_WORKDAY_STARTING') {
@@ -338,7 +522,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         const now = Math.floor(Date.now() / 1000);
         const initialDuration = now - Math.floor(validatedStartTime / 1000);
         setWorkdayDuration(Number.isFinite(initialDuration) && initialDuration >= 0 ? initialDuration : 0);
-
+        
         if (workdayId && !currentActivity && authReady) {
           if (newlyStartedWorkdayRef.current === workdayId || newlyStartedWorkdayRef.current === 'NEW_WORKDAY_STARTING') return;
           if (__DEV__) console.log("Workday became active, restoring current activity...");
@@ -390,7 +574,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       clearInterval(activityTimerRef.current);
       activityTimerRef.current = null;
     }
-    const hasActiveActivity = Object.values(activities).some(activity => activity.isActive);
+    const hasActiveActivity = Object.values(activities).some(activity => activity && activity.isActive);
     if (hasActiveActivity) {
       activityTimerRef.current = setInterval(() => {
         const now = Date.now();
@@ -399,7 +583,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           let hasChanges = false;
           Object.keys(updated).forEach(activityName => {
             const activity = updated[activityName];
-            if (activity.isActive && activity.startTime !== null && Number.isFinite(activity.startTime)) {
+            if (activity && activity.isActive && activity.startTime !== null && Number.isFinite(activity.startTime)) {
               const elapsed = Math.floor((now - activity.startTime) / 1000);
               if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed !== activity.time) {
                 updated[activityName] = { ...activity, time: elapsed };
@@ -470,15 +654,16 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             setActivities(prev => ({
               ...prev,
               [activityName]: {
-                ...prev[activityName],
+                ...(prev[activityName] || {}),
                 id: activity.id,
                 isActive: true,
                 startTime: validatedStartTime,
               }
             }));
             setCurrentActivity(activityName);
-            if (activityName === 'Waiting' && activity.reason) {
-              setWaitingReason(activity.reason);
+            // Store activity reason if available
+            if (activity.reason) {
+              setPendingReason(activity.reason);
             }
           }
         }
@@ -541,9 +726,9 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         end_ts: endTime,
         tz: "Europe/Berlin" 
       })).unwrap();
-
+      
       newlyStartedWorkdayRef.current = null;
-
+      
       try {
         const summaryResponse = await activityLogsService.getLogsByWorkday(workdayId);
         const formattedWorkday = {
@@ -583,7 +768,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         });
         return updated;
       });
-
+      
       Alert.alert(
         "Workday Ended", 
         `Workday completed!\nTotal time: ${finalDurationFormatted}\n\nSummary has been loaded in the Analytics tab.`
@@ -598,55 +783,67 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const endCurrentActivity = async (): Promise<boolean> => {
     if (!currentActivity) return true;
     const activity = activities[currentActivity];
-    if (!activity.isActive || !activity.id) return true;
+    if (!activity || !activity.isActive || !activity.id) return true;
 
     try {
       const endTime = Date.now();
       let reason: string | undefined;
       let photo: string | undefined;
 
-      if (currentActivity === "Waiting") {
-        if (!waitingReason.trim()) {
-          showToast("Reason is required to stop Waiting activity");
-          return false;
-        }
-        reason = waitingReason;
-        if (waitingPhoto && typeof waitingPhoto === 'string' && waitingPhoto.trim() !== '') {
-          photo = waitingPhoto;
-        }
-      } else if (currentActivity === "Pause") {
-        if (pausePhoto && typeof pausePhoto === 'string' && pausePhoto.trim() !== '') {
-          photo = pausePhoto;
-        }
+      // Get reason and photo from current activity state if available
+      const currentActivityState = activities[currentActivity];
+      if (currentActivityState?.requiresReason && pendingReason) {
+        reason = pendingReason;
+      }
+      if (currentActivityState?.requiresImage && pendingPhoto) {
+        photo = pendingPhoto;
+      }
+
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Ending activity: ${currentActivity}, id: ${activity.id}, endTime: ${endTime}`);
       }
 
       const activitiesService = getActivitiesService();
       const response = await activitiesService.endActivity(activity.id, endTime, reason, photo);
       const isSuccess = response.success || response.status === 200;
 
+      if (__DEV__) {
+        console.log(`🔍 [DEV] End activity response:`, response);
+      }
+        
       if (isSuccess) {
+        // Update activity state to inactive
         setActivities(prev => ({
           ...prev,
           [currentActivity]: { 
-            ...prev[currentActivity], 
+            ...(prev[currentActivity] || {}), 
             isActive: false, 
             isSelected: false 
           }
         }));
-        if (currentActivity === "Waiting") {
-          setWaitingReason("");
-          setWaitingPhoto(null);
-        } else if (currentActivity === "Pause") {
-          setPausePhoto(null);
-        }
+
+        // Clear any pending data
+        setPendingReason("");
+        setPendingPhoto(null);
         setCurrentActivity(null);
+        
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Successfully ended activity: ${currentActivity}`);
+        }
+        
         showToast(`${currentActivity} ended`);
         return true;
       } else {
+        if (__DEV__) {
+          console.error(`🔍 [DEV] Failed to end activity:`, response);
+        }
         showToast("Failed to end activity - server error");
         return false;
       }
     } catch (error: any) {
+      if (__DEV__) {
+        console.error(`🔍 [DEV] Error ending activity:`, error);
+      }
       showToast("Network error ending activity");
       return false;
     }
@@ -662,18 +859,57 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     });
   };
 
-  const handleNotifyPress = async () => {
-    if (__DEV__) devReport.trackUiAction("MainAppScreen", "Notify", "handleNotifyPress");
-    if (!isWorkdayActive) {
-      Alert.alert("Workday Not Started","Please start your workday first to use Notify.");
-      return;
+  const syncActivityState = async () => {
+    try {
+      if (!workdayId) return;
+      
+      const activitiesService = getActivitiesService();
+      const response = await activitiesService.getCurrentActivity(workdayId);
+      
+      if (response.success && response.data?.activity) {
+        const activeActivity = response.data.activity;
+        const activityName = Object.keys(activities).find(name => 
+          activities[name].id === activeActivity.id
+        );
+        
+        if (activityName) {
+          setCurrentActivity(activityName);
+          setActivities(prev => ({
+            ...prev,
+            [activityName]: {
+              ...prev[activityName],
+              isActive: true,
+              id: activeActivity.id,
+              startTime: activeActivity.start_ts
+            }
+          }));
+          
+          if (__DEV__) {
+            console.log(`🔍 [DEV] Synced active activity: ${activityName}`);
+          }
+        }
+      } else {
+        // No active activity
+        setCurrentActivity(null);
+        setActivities(prev => {
+          const updated = { ...prev };
+          Object.keys(updated).forEach(key => {
+            updated[key] = { ...updated[key], isActive: false };
+          });
+          return updated;
+        });
+        
+        if (__DEV__) {
+          console.log(`🔍 [DEV] No active activity found`);
+        }
+      }
+    } catch (error) {
+      if (__DEV__) {
+        console.error(`🔍 [DEV] Error syncing activity state:`, error);
+      }
     }
-    if (!workdayId) {
-      Alert.alert("Error", "No active workday found");
-      return;
-    }
-    await handleCameraCapture();
   };
+
 
   const handleActivityPress = async (activity: string) => {
     try {
@@ -686,156 +922,517 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         return;
       }
       const targetActivityState = activities[activity];
-
-      if (targetActivityState.isActive) {
-        await endCurrentActivity();
+      
+      if (!targetActivityState) {
+        Alert.alert("Error", `Activity "${activity}" not found`);
         return;
       }
 
-      if (activity === "Waiting") {
-        if (!waitingReason.trim()) {
-          setPendingSelection("Waiting");
-          userInteractingRef.current = true;
-          setActivities(prev => ({ ...prev, Waiting: { ...prev.Waiting, isSelected: true } }));
-          return;
+      if (targetActivityState.isActive) {
+        await endCurrentActivity();
+            return;
+          }
+
+      // FIRST: End any currently active activity before starting new one
+      if (currentActivity && activities[currentActivity] && activities[currentActivity].isActive) {
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Ending current activity: ${currentActivity} before starting: ${activity}`);
+        }
+        
+        const endResult = await endCurrentActivity();
+        if (!endResult) {
+          showToast("Couldn't sync end, will retry. Proceeding with new activity.");
+          setActivities(prev => {
+            const updated = { ...prev };
+            if (currentActivity) {
+              updated[currentActivity] = { ...(prev[currentActivity] || {}), isActive: false };
+            }
+            return updated;
+          });
+        }
+        
+        // Add a small delay to ensure backend is ready for new activity
+        await new Promise(resolve => setTimeout(resolve, 500));
+        
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Previous activity ended, ready to start: ${activity}`);
         }
       }
 
-      setIsLoading(true);
+      // Check if activity requires reason or photo based on admin settings
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Checking requirements for ${activity}:`, {
+          requiresReason: targetActivityState.requiresReason,
+          requiresImage: targetActivityState.requiresImage,
+          fullState: targetActivityState
+        });
+      }
+      
+      if (targetActivityState.requiresReason || targetActivityState.requiresImage) {
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Activity ${activity} requires input:`, {
+            requiresReason: targetActivityState.requiresReason,
+            requiresImage: targetActivityState.requiresImage,
+            activityName: activity
+          });
+          console.log(`🔍 [DEV] Showing requirements modal for ${activity} - FUNCTION SHOULD RETURN HERE`);
+        }
+        setSelectedActivityForRequirements(activity);
+        setRequirementsModalVisible(true);
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Requirements modal set to visible, returning from handleActivityPress`);
+        }
+        return;
+      }
+
+      if (__DEV__) {
+        console.log(`🔍 [DEV] ===== STARTING REGULAR ACTIVITY LOGIC =====`);
+        console.log(`🔍 [DEV] This should NOT happen for activities with requirements!`);
+        console.log(`🔍 [DEV] Activity: ${activity}, requiresReason: ${targetActivityState.requiresReason}, requiresImage: ${targetActivityState.requiresImage}`);
+      }
+
+          setIsLoading(true);
       try {
-        if (activity === "Notify") {
-          if (!notifyPhoto || typeof notifyPhoto !== 'string' || notifyPhoto.trim() === '') {
-            showToast("Photo is required for Notify activity. Please capture a photo first.");
-            return;
-          }
-          if (!notifyPhoto.startsWith('http') && !notifyPhoto.startsWith('data:')) {
-            showToast("Invalid photo. Please capture a new photo.");
-            setNotifyPhoto(null);
-            return;
-          }
-        }
 
-        if (currentActivity && activities[currentActivity].isActive) {
-          const endResult = await endCurrentActivity();
-          if (!endResult) {
-            showToast("Couldn't sync end, will retry. Proceeding with new activity.");
-            setActivities(prev => {
-              const updated = { ...prev };
-              if (currentActivity) {
-                updated[currentActivity] = { ...prev[currentActivity], isActive: false };
-              }
-              return updated;
-            });
-          }
-        }
-
-        if (activities.Waiting.isSelected && !activities.Waiting.isActive && activity !== "Waiting") {
-          if (waitingReason.trim()) {
-            Alert.alert(
-              "Discard Waiting Form?", 
-              "You have unsaved waiting reason. Start new activity anyway?",
-              [
-                { text: "Cancel", style: "cancel" },
-                { 
-                  text: "Discard", 
-                  style: "destructive",
-                  onPress: () => {
-                    setWaitingReason("");
-                    setWaitingPhoto(null);
-                    setPendingSelection(null);
-                    userInteractingRef.current = false;
-                    setActivities(prev => ({ ...prev, Waiting: { ...prev.Waiting, isSelected: false } }));
-                    handleActivityPress(activity);
-                  }
-                }
-              ]
-            );
-            return;
-          } else {
-            setPendingSelection(null);
-            userInteractingRef.current = false;
-            setActivities(prev => ({ ...prev, Waiting: { ...prev.Waiting, isSelected: false } }));
-          }
-        }
 
         const startTime = Date.now();
-        let reason: string | undefined;
-        let photoUrl: string | undefined;
+          let reason: string | undefined;
+          let photoUrl: string | undefined;
 
-        if (activity === "Waiting") {
-          reason = waitingReason;
-          if (waitingPhoto && typeof waitingPhoto === 'string' && waitingPhoto.trim() !== '') {
-            photoUrl = waitingPhoto;
-          }
-        } else if (activity === "Pause") {
-          if (pausePhoto && typeof pausePhoto === 'string' && pausePhoto.trim() !== '') {
-            photoUrl = pausePhoto;
-          }
-        } else if (activity === "Notify") {
-          photoUrl = notifyPhoto || undefined;
+        // Get reason and photo from activity requirements if needed
+        const activityState = activities[activity];
+        if (activityState?.requiresReason && pendingReason) {
+          reason = pendingReason;
         }
+        if (activityState?.requiresImage && pendingPhoto) {
+          photoUrl = pendingPhoto;
+          }
 
-        const activitiesService = getActivitiesService();
-        const response = await activitiesService.startActivity(
-          workdayId,
-          activityTypeMapping[activity as keyof typeof activityTypeMapping],
-          startTime,
-          reason,
-          photoUrl
-        );
+          const activitiesService = getActivitiesService();
+        const activityTypeMapping = getActivityTypeMapping();
+        const activityType = activityTypeMapping[activity as keyof typeof activityTypeMapping] || activity.toLowerCase().replace(/\s+/g, '_');
+        
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Starting activity: ${activity}, type: ${activityType}, workdayId: ${workdayId}`);
+        }
+        
+          let response;
+          try {
+            response = await activitiesService.startActivity(
+              workdayId,
+              activityType,
+              startTime,
+              reason,
+              photoUrl
+            );
+          } catch (apiError) {
+            if (__DEV__) {
+              console.log(`🔍 [DEV] API call failed, starting activity locally:`, apiError);
+            }
+            // If API fails, start locally
+            response = { success: false, error: "API unavailable" };
+          }
+
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Start activity response:`, response);
+        }
 
         if (response.success || response.status === 200) {
           const startedActivity = response.data?.activity;
-          setActivities(prev => ({
-            ...prev,
-            [activity]: { 
-              ...prev[activity], 
+          
+          // Update activity state to active
+              setActivities(prev => ({
+                ...prev,
+                [activity]: {
+              ...(prev[activity] || {}), 
               isActive: true, 
               isSelected: true,
               id: startedActivity?.id || `temp_${Date.now()}`,
               startTime: startedActivity?.start_ts || startTime
+                }
+              }));
+          
+          // Set as current activity
+          setCurrentActivity(activity);
+          
+          // Clear any pending selections
+          setPendingSelection(null);
+          setPendingReason("");
+          setPendingPhoto(null);
+          userInteractingRef.current = false;
+          
+          if (__DEV__) {
+            console.log(`🔍 [DEV] Successfully started activity: ${activity}`);
+          }
+          
+          showToast(`${activity} activity started`);
+          } else {
+          if (__DEV__) {
+            console.error(`🔍 [DEV] Failed to start activity via API:`, response);
+            console.log(`🔍 [DEV] Backend not ready, starting activity locally for testing`);
+          }
+          
+          // Fallback: Start activity locally when backend is not ready
+          const localActivityId = `local_${Date.now()}`;
+          const localStartTime = Date.now();
+          
+          setActivities(prev => ({
+            ...prev,
+            [activity]: { 
+              ...(prev[activity] || {}), 
+              isActive: true, 
+              isSelected: true,
+              id: localActivityId,
+              startTime: localStartTime
             }
           }));
           setCurrentActivity(activity);
-          showToast(`${activity} activity started`);
-
-          if (activity === "Waiting") {
-            setPendingSelection(null);
-            userInteractingRef.current = false;
-          }
-        } else {
-          showToast(response.error || "Failed to start activity");
-          if (activity === "Waiting") {
-            setPendingSelection(null);
-            userInteractingRef.current = false;
-            setActivities(prev => ({ ...prev, Waiting: { ...prev.Waiting, isSelected: false } }));
-          }
+          showToast(`${activity} activity started (local mode)`);
+          
+          // Clear any pending selections
+          setPendingSelection(null);
+          setPendingReason("");
+          setPendingPhoto(null);
+          userInteractingRef.current = false;
         }
       } finally {
         setIsLoading(false);
+          }
+        } catch (error: any) {
+      if (__DEV__) {
+        console.error(`🔍 [DEV] Error in handleActivityPress:`, error);
       }
-    } catch (error: any) {
       showToast("An error occurred. Please try again.");
       setIsLoading(false);
     }
   };
 
-  const handleWaitingReasonSubmit = async () => {
-    if (!waitingReason.trim()) {
-      showToast("Please enter a reason for waiting");
+
+  const handleRequirementsComplete = async (reason?: string, photoUri?: string) => {
+    if (__DEV__) {
+      console.log(`🔍 [DEV] ===== REQUIREMENTS COMPLETE START =====`);
+      console.log(`🔍 [DEV] selectedActivityForRequirements:`, selectedActivityForRequirements);
+      console.log(`🔍 [DEV] reason:`, reason);
+      console.log(`🔍 [DEV] photoUri:`, photoUri);
+      console.log(`🔍 [DEV] workdayId:`, workdayId);
+      console.log(`🔍 [DEV] isWorkdayActive:`, isWorkdayActive);
+    }
+
+    if (!selectedActivityForRequirements) {
+      if (__DEV__) {
+        console.log(`🔍 [DEV] ERROR: No selected activity for requirements`);
+      }
       return;
     }
-    if (!isWorkdayActive || !workdayId) {
-      Alert.alert("Error", "No active workday found");
+
+    if (__DEV__) {
+      console.log(`🔍 [DEV] Requirements completed for ${selectedActivityForRequirements}:`, {
+        reason: reason,
+        photoUri: photoUri,
+        workdayId: workdayId,
+        isWorkdayActive: isWorkdayActive
+      });
+    }
+
+    setPendingReason(reason || "");
+    setPendingPhoto(photoUri || null);
+    setRequirementsModalVisible(false);
+
+    // Add a small delay to ensure modal closes before starting activity
+    setTimeout(async () => {
+      // Now start the activity with the provided requirements
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Calling startActivityWithRequirements for ${selectedActivityForRequirements}`);
+        console.log(`🔍 [DEV] Activity start parameters:`, {
+          activity: selectedActivityForRequirements,
+          reason: reason,
+          photoUri: photoUri,
+          workdayId: workdayId,
+          isWorkdayActive: isWorkdayActive
+        });
+      }
+      
+      try {
+        await startActivityWithRequirements(selectedActivityForRequirements, reason, photoUri);
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Activity start completed successfully for ${selectedActivityForRequirements}`);
+        }
+      } catch (error) {
+        if (__DEV__) {
+          console.error(`🔍 [DEV] Error in handleRequirementsComplete:`, error);
+        }
+        showToast("Failed to start activity. Please try again.");
+      }
+    }, 100); // Small delay to ensure modal closes
+  };
+
+  const startActivityWithRequirements = async (activity: string, reason?: string, photoUri?: string) => {
+    if (__DEV__) {
+      console.log(`🔍 [DEV] startActivityWithRequirements called for ${activity}:`, {
+        isLoading: isLoading,
+        workdayId: workdayId,
+        isWorkdayActive: isWorkdayActive,
+        reason: reason,
+        photoUri: photoUri
+      });
+    }
+
+    if (isLoading) {
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Already loading, skipping startActivityWithRequirements`);
+        console.log(`🔍 [DEV] isLoading state:`, isLoading);
+      }
       return;
     }
-    await handleActivityPress("Waiting");
+
+    if (!workdayId || !isWorkdayActive) {
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Workday not active, cannot start activity`);
+        console.log(`🔍 [DEV] workdayId:`, workdayId);
+        console.log(`🔍 [DEV] isWorkdayActive:`, isWorkdayActive);
+        console.log(`🔍 [DEV] Attempting to start workday automatically...`);
+      }
+      
+      // Try to start workday automatically
+      try {
+        await startWorkday();
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Workday started successfully, retrying activity start`);
+        }
+        // Retry the activity start after workday is started
+        setTimeout(() => {
+          if (__DEV__) {
+            console.log(`🔍 [DEV] Retrying activity start after workday was started`);
+          }
+          startActivityWithRequirements(activity, reason, photoUri);
+        }, 1000);
+        return;
+      } catch (workdayError) {
+        if (__DEV__) {
+          console.error(`🔍 [DEV] Failed to start workday:`, workdayError);
+        }
+        Alert.alert("Error", "Please start a workday first");
+        return;
+      }
+    }
+
+    const targetActivityState = activities[activity];
+    if (!targetActivityState) {
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Activity state not found for ${activity}`);
+        console.log(`🔍 [DEV] Available activities:`, Object.keys(activities));
+        console.log(`🔍 [DEV] Looking for exact match: "${activity}"`);
+      }
+      Alert.alert("Error", `Activity "${activity}" not found`);
+      return;
+    }
+
+    // FIRST: End any currently active activity before starting new one
+    if (currentActivity && activities[currentActivity] && activities[currentActivity].isActive) {
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Ending current activity: ${currentActivity} before starting: ${activity}`);
+      }
+      
+      const endResult = await endCurrentActivity();
+      if (!endResult) {
+        showToast("Couldn't sync end, will retry. Proceeding with new activity.");
+        setActivities(prev => {
+          const updated = { ...prev };
+          if (currentActivity) {
+            updated[currentActivity] = { ...(prev[currentActivity] || {}), isActive: false };
+          }
+          return updated;
+        });
+      }
+      
+      // Add a small delay to ensure backend is ready for new activity
+      await new Promise(resolve => setTimeout(resolve, 500));
+      
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Previous activity ended, ready to start: ${activity}`);
+      }
+    }
+
+      setIsLoading(true);
+    try {
+      const startTime = Date.now();
+      let finalReason: string | undefined;
+      let finalPhotoUrl: string | undefined;
+
+      // Use provided reason and photo
+      if (targetActivityState.requiresReason && reason) {
+        finalReason = reason;
+      }
+      if (targetActivityState.requiresImage && photoUri) {
+        finalPhotoUrl = photoUri;
+      }
+
+      const activitiesService = getActivitiesService();
+      const activityTypeMapping = getActivityTypeMapping();
+      const activityType = activityTypeMapping[activity as keyof typeof activityTypeMapping] || activity.toLowerCase().replace(/\s+/g, '_');
+      
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Starting activity with requirements: ${activity}, type: ${activityType}, workdayId: ${workdayId}`);
+        console.log(`🔍 [DEV] Reason: ${finalReason}, Photo: ${finalPhotoUrl}`);
+      }
+      
+      if (__DEV__) {
+        console.log(`🔍 [DEV] About to call startActivity API with:`, {
+          workdayId: workdayId,
+          activityType: activityType,
+          startTime: startTime,
+          finalReason: finalReason,
+          finalPhotoUrl: finalPhotoUrl
+        });
+      }
+
+      // Try to start activity via API first
+      let response;
+      try {
+        response = await activitiesService.startActivity(
+          workdayId,
+          activityType,
+          startTime,
+          finalReason,
+          finalPhotoUrl
+        );
+      } catch (apiError) {
+        if (__DEV__) {
+          console.log(`🔍 [DEV] API call failed, starting activity locally:`, apiError);
+        }
+        // If API fails, start locally
+        response = { success: false, error: "API unavailable" };
+      }
+
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Start activity response:`, response);
+      }
+
+      if (response.success || response.status === 200) {
+        const startedActivity = response.data?.activity;
+        
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Activity start successful, updating state for ${activity}:`, {
+            startedActivity: startedActivity,
+            activityId: startedActivity?.id,
+            startTime: startedActivity?.start_ts || startTime
+          });
+        }
+        
+          setActivities(prev => ({
+            ...prev,
+          [activity]: { 
+            ...(prev[activity] || {}), 
+            isActive: true, 
+            isSelected: true,
+            id: startedActivity?.id || `temp_${Date.now()}`,
+            startTime: startedActivity?.start_ts || startTime
+            }
+          }));
+        setCurrentActivity(activity);
+        showToast(`${activity} activity started`);
+
+        // Clear any pending selections
+        setPendingSelection(null);
+        setPendingReason("");
+        setPendingPhoto(null);
+        userInteractingRef.current = false;
+        
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Successfully started activity with requirements: ${activity}`);
+          console.log(`🔍 [DEV] Activity state updated - isActive: true, currentActivity: ${activity}`);
+        }
+      } else {
+        if (__DEV__) {
+          console.error(`🔍 [DEV] Failed to start activity via API:`, response);
+          console.log(`🔍 [DEV] Backend not ready, starting activity locally for testing`);
+        }
+        
+        // Fallback: Start activity locally when backend is not ready
+        const localActivityId = `local_${Date.now()}`;
+        const localStartTime = Date.now();
+        
+        setActivities(prev => ({
+          ...prev,
+          [activity]: { 
+            ...(prev[activity] || {}), 
+            isActive: true, 
+            isSelected: true,
+            id: localActivityId,
+            startTime: localStartTime
+          }
+        }));
+        setCurrentActivity(activity);
+        showToast(`${activity} activity started (local mode)`);
+
+        // Clear any pending selections
+        setPendingSelection(null);
+        setPendingReason("");
+        setPendingPhoto(null);
+        userInteractingRef.current = false;
+        
+        if (__DEV__) {
+          console.log(`🔍 [DEV] Successfully started activity locally: ${activity}`);
+          console.log(`🔍 [DEV] Local activity state updated - isActive: true, currentActivity: ${activity}`);
+        }
+      }
+    } catch (error: any) {
+      if (__DEV__) {
+        console.error(`🔍 [DEV] Error in startActivityWithRequirements:`, error);
+        console.log(`🔍 [DEV] API error, starting activity locally for testing`);
+      }
+      
+      // Fallback: Start activity locally when API throws error
+      const localActivityId = `local_${Date.now()}`;
+      const localStartTime = Date.now();
+      
+      setActivities(prev => ({
+        ...prev,
+        [activity]: { 
+          ...(prev[activity] || {}), 
+          isActive: true, 
+          isSelected: true,
+          id: localActivityId,
+          startTime: localStartTime
+        }
+      }));
+      setCurrentActivity(activity);
+      showToast(`${activity} activity started (local mode)`);
+
+      // Clear any pending selections
+      setPendingSelection(null);
+      setPendingReason("");
+      setPendingPhoto(null);
+      userInteractingRef.current = false;
+      
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Successfully started activity locally after error: ${activity}`);
+        console.log(`🔍 [DEV] Error fallback activity state updated - isActive: true, currentActivity: ${activity}`);
+      }
+    } finally {
+      setIsLoading(false);
+      if (__DEV__) {
+        console.log(`🔍 [DEV] startActivityWithRequirements completed for ${activity}`);
+      }
+    }
+  };
+
+  const handleRequirementsCancel = () => {
+    setRequirementsModalVisible(false);
+    setSelectedActivityForRequirements("");
+    setPendingReason("");
+    setPendingPhoto(null);
   };
 
   const renderActivityButton = (activity: string, iconName: string, color: string) => {
     const activityState = activities[activity];
-    const isSelected = activityState.isSelected;
-    const isActive = activityState.isActive;
+    // Safety check for undefined activityState
+    if (!activityState) {
+      console.warn(`Activity state not found for: ${activity}`);
+      return null;
+    }
+    const isSelected = typeof activityState.isSelected === 'boolean' ? activityState.isSelected : false;
+    const isActive = typeof activityState.isActive === 'boolean' ? activityState.isActive : false;
     return (
       <TouchableOpacity
         style={[
@@ -846,7 +1443,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           isSelected && styles.selectedActivityButton,
           isWorkdayLoading && styles.loadingButton,
         ]}
-        onPress={() => activity === "Notify" ? handleNotifyPress() : handleActivityPress(activity)}
+        onPress={() => handleActivityPress(activity)}
         disabled={!isWorkdayActive || isWorkdayLoading}
       >
         <Icon name={iconName} type="ionicon" color={isWorkdayActive ? WHITE : MEDIUM_GRAY} size={moderateScale(24)} />
@@ -865,145 +1462,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     );
   };
 
-  const renderWaitingUI = () => {
-    const waitingState = activities.Waiting;
-    if (waitingState.isSelected && !waitingState.isActive) {
-      return (
-        <View style={styles.specialActivityUIContainer}>
-          <Text style={styles.specialActivityTitle}>Please enter reason for waiting</Text>
-          <TextInput
-            style={styles.reasonInput}
-            placeholder="Enter reason for waiting..."
-            placeholderTextColor={MEDIUM_GRAY}
-            value={waitingReason}
-            onChangeText={setWaitingReason}
-            multiline
-            numberOfLines={2}
-            autoFocus={true}
-          />
-          <View style={styles.reasonButtonsContainer}>
-            <TouchableOpacity
-              style={[styles.reasonButton, styles.cancelButton]}
-              onPress={() => {
-                setPendingSelection(null);
-                userInteractingRef.current = false;
-                setWaitingReason("");
-                setWaitingPhoto(null);
-                setActivities(prev => ({ ...prev, Waiting: { ...prev.Waiting, isSelected: false } }));
-              }}
-              disabled={isWorkdayLoading}
-            >
-              <Text style={styles.cancelButtonText}>Cancel</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.reasonButton, styles.submitButton]}
-              onPress={handleWaitingReasonSubmit}
-              disabled={isWorkdayLoading || !waitingReason.trim()}
-            >
-              <Text style={styles.submitButtonText}>Start Waiting</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      );
-    }
-    if (waitingState.isActive) {
-      return (
-        <View style={styles.specialActivityUIContainer}>
-          <Text style={styles.specialActivityTitle}>Waiting Activity</Text>
-          <Text style={styles.reasonDisplay}>Reason: {waitingReason}</Text>
-          <TouchableOpacity
-            style={styles.attachPhotoButton}
-            onPress={() => handlePhotoSelection(setWaitingPhoto, "waiting")}
-            disabled={isWorkdayLoading}
-          >
-            <Icon name="camera" type="ionicon" color={WHITE} size={moderateScale(20)} />
-            <Text style={styles.attachPhotoButtonText}>Attach Photo (Optional)</Text>
-          </TouchableOpacity>
-          {waitingPhoto && (
-            <View style={styles.photoContainer}>
-              <Image source={{ uri: waitingPhoto }} style={styles.photoThumbnail} />
-              <TouchableOpacity style={styles.removePhotoButton} onPress={() => setWaitingPhoto(null)}>
-                <Icon name="close-circle" type="ionicon" color="#F44336" size={moderateScale(20)} />
-              </TouchableOpacity>
-            </View>
-          )}
-        </View>
-      );
-    }
-    return null;
-  };
 
-  const renderPauseUI = () => {
-    if (!activities.Pause.isActive) return null;
-    return (
-      <View style={styles.specialActivityUIContainer}>
-        <Text style={styles.specialActivityTitle}>Pause Activity</Text>
-        <TouchableOpacity
-          style={styles.attachPhotoButton}
-          onPress={() => handlePhotoSelection(setPausePhoto, "pause")}
-          disabled={isWorkdayLoading}
-        >
-          <Icon name="camera" type="ionicon" color={WHITE} size={moderateScale(20)} />
-          <Text style={styles.attachPhotoButtonText}>Attach Photo (Optional)</Text>
-        </TouchableOpacity>
-        {pausePhoto && (
-          <View style={styles.photoContainer}>
-            <Image source={{ uri: pausePhoto }} style={styles.photoThumbnail} />
-            <TouchableOpacity style={styles.removePhotoButton} onPress={() => setPausePhoto(null)}>
-              <Icon name="close-circle" type="ionicon" color="#F44336" size={moderateScale(20)} />
-            </TouchableOpacity>
-          </View>
-        )}
-      </View>
-    );
-  };
 
-  const renderNotifyUI = () => {
-    const notifyState = activities.Notify;
-    if (notifyState.isSelected && !notifyState.isActive) {
-      return (
-        <View style={styles.specialActivityUIContainer}>
-          <Text style={styles.specialActivityTitle}>Capture Photo for Notify</Text>
-          <Text style={styles.specialActivitySubtitle}>Photo required</Text>
-          <TouchableOpacity style={styles.attachPhotoButton} onPress={handleCameraCapture} disabled={isWorkdayLoading}>
-            <Icon name="camera" type="ionicon" color={WHITE} size={moderateScale(20)} />
-            <Text style={styles.attachPhotoButtonText}>Capture Photo</Text>
-          </TouchableOpacity>
-          {notifyPhoto && (
-            <View style={styles.photoContainer}>
-              <Image source={{ uri: notifyPhoto }} style={styles.photoThumbnail} />
-              <TouchableOpacity style={styles.removePhotoButton} onPress={() => setNotifyPhoto(null)}>
-                <Icon name="close-circle" type="ionicon" color="#F44336" size={moderateScale(20)} />
-              </TouchableOpacity>
-            </View>
-          )}
-
-          <View style={styles.reasonButtonsContainer}>
-            <TouchableOpacity
-              style={[styles.reasonButton, styles.cancelButton]}
-              onPress={() => {
-                clearActivitySelection();
-                setNotifyPhoto(null);
-              }}
-              disabled={isWorkdayLoading}
-            >
-              <Text style={styles.cancelButtonText}>Cancel</Text>
-            </TouchableOpacity>
-            
-            <TouchableOpacity
-              style={[styles.reasonButton, styles.submitButton]}
-              onPress={() => handleActivityPress("Notify")}
-              disabled={isWorkdayLoading || !notifyPhoto}
-            >
-              <Text style={styles.submitButtonText}>Start Notify</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      );
-    }
-    
-    return null;
-  };
 
   const renderWorkdaySummary = () => {
     if (!workdaySummary) return null;
@@ -1075,20 +1535,38 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 
           {/* Activity Grid */}
           <View style={styles.activityGrid}>
-            {renderActivityButton("Walking", "walk", "#4CAF50")}
-            {renderActivityButton("Waiting", "time", "#FF9800")}
-            {renderActivityButton("Assembly", "construct", "#2196F3")}
-            {renderActivityButton("Quality Task", "checkmark-circle", "#9C27B0")}
-            {renderActivityButton("Pause", "pause-circle", "#A569BD")}
-            {renderActivityButton("Notify", "camera", "#607D8B")}
+            {isLoadingAdminActivities ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator size="small" color={PRIMARY_ORANGE} />
+                <Text style={styles.loadingText}>Loading activities...</Text>
+          </View>
+            ) : Object.keys(activities).length > 0 ? (
+              Object.keys(activities).map((activityName, index) => {
+                const activity = activities[activityName];
+                // Safety check for undefined activity
+                if (!activity) {
+                  console.warn(`Activity not found for: ${activityName}`);
+                  return null;
+                }
+                const colors = ["#4CAF50", "#FF9800", "#2196F3", "#9C27B0", "#A569BD", "#607D8B", "#E91E63", "#00BCD4"];
+                const icons = ["walk", "time", "construct", "checkmark-circle", "pause-circle", "camera", "call", "mail"];
+                const color = colors[index % colors.length];
+                const icon = icons[index % icons.length];
+                
+                return (
+                  <View key={`activity-${activityName}-${index}`}>
+                    {renderActivityButton(activityName, icon, color)}
+                  </View>
+                );
+              }).filter(Boolean) // Remove null entries
+            ) : (
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyText}>No activities available</Text>
+                <Text style={styles.emptySubtext}>Please contact your administrator</Text>
+              </View>
+            )}
           </View>
 
-                    {/* Special Activity UIs - Reduced spacing */}
-          <View style={styles.specialUIsContainer}>
-            {renderWaitingUI()}
-            {renderPauseUI()}
-            {renderNotifyUI()}
-          </View>
 
                             {/* GPS Tracking Button */}
                   <View style={styles.trackingButtonContainer}>
@@ -1105,8 +1583,19 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         </ScrollView>
       )}
       
-      {/* DEV-ONLY: Development diagnostics FAB */}
-      <DevFAB screenName="MainAppScreen" />
+      
+
+
+
+      {/* Activity Requirements Modal */}
+      <ActivityRequirementsModal
+        visible={requirementsModalVisible}
+        activityName={selectedActivityForRequirements}
+        requiresReason={activities[selectedActivityForRequirements]?.requiresReason || false}
+        requiresPhoto={activities[selectedActivityForRequirements]?.requiresImage || false}
+        onComplete={handleRequirementsComplete}
+        onCancel={handleRequirementsCancel}
+      />
     </SafeAreaView>
   );
 };
@@ -1192,6 +1681,17 @@ const styles = StyleSheet.create({
   },
   specialUIsContainer: {
     marginTop: verticalScale(4),
+  },
+  loadingContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: verticalScale(20),
+  },
+  loadingText: {
+    color: MEDIUM_GRAY,
+    fontSize: moderateScale(14),
+    marginLeft: horizontalScale(8),
   },
   activityButton: {
     width: (horizontalScale(350) - horizontalScale(60)) / 2,
@@ -1413,6 +1913,24 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(16),
     fontWeight: "600",
     color: WHITE,
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: verticalScale(40),
+  },
+  emptyText: {
+    fontSize: moderateScale(18),
+    fontWeight: 'bold',
+    color: DARK_GRAY,
+    textAlign: 'center',
+    marginBottom: verticalScale(8),
+  },
+  emptySubtext: {
+    fontSize: moderateScale(14),
+    color: MEDIUM_GRAY,
+    textAlign: 'center',
   },
 });
 

@@ -1,6 +1,8 @@
 export type RootStackParamList = {
   Auth: undefined;
   Main: undefined;
+  AdminLogin: undefined;
+  AdminDashboard: undefined;
 };
 
 export type AuthStackParamList = {

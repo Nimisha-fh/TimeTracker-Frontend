@@ -13,10 +13,10 @@ import {
   ScrollView,
   Keyboard,
 } from "react-native";
-import { Input, Button } from "@rneui/themed";
+import { Input, Button, Icon } from "@rneui/themed";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
-import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, WHITE } from "@/constants/colors";
+import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, LIGHT_GRAY, WHITE } from "@/constants/colors";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { AuthStackParamList } from "@/navigation/types";
 import { useAppSelector, useAppDispatch } from "@/store/hooks";
@@ -176,6 +176,15 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
               Don't have an account? <Text style={styles.registerLinkText}>Sign Up</Text>
             </Text>
           </TouchableOpacity>
+          
+          {/* Admin Access Button */}
+          <TouchableOpacity
+            onPress={() => navigation.navigate("AdminLogin")}
+            style={styles.adminAccessButton}
+          >
+            <Icon name="admin-panel-settings" size={16} color={MEDIUM_GRAY} />
+            <Text style={styles.adminAccessText}>🔐 Admin Access</Text>
+          </TouchableOpacity>
           <TouchableOpacity
             onPress={() => navigation.navigate("ForgotPassword")}
             style={styles.forgotPasswordLink}
@@ -319,6 +328,24 @@ const styles = StyleSheet.create({
   registerText: {
     color: MEDIUM_GRAY,
     fontSize: moderateScale(14),
+  },
+  adminAccessButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: verticalScale(15),
+    paddingVertical: verticalScale(10),
+    paddingHorizontal: horizontalScale(20),
+    borderRadius: moderateScale(8),
+    borderWidth: 1,
+    borderColor: LIGHT_GRAY,
+    backgroundColor: '#F8F9FA',
+  },
+  adminAccessText: {
+    color: MEDIUM_GRAY,
+    fontSize: moderateScale(14),
+    marginLeft: horizontalScale(8),
+    fontWeight: '500',
   },
   registerLinkText: {
     color: PRIMARY_ORANGE,

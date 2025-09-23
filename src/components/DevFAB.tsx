@@ -7,6 +7,7 @@ import {
 import { Icon } from '@rneui/themed';
 import DevReportModal from './DevReportModal';
 import NetworkTest from './NetworkTest';
+import ActivitySwitchingTest from './ActivitySwitchingTest';
 import {
   PRIMARY_ORANGE,
   WHITE,
@@ -20,6 +21,7 @@ interface DevFABProps {
 const DevFAB: React.FC<DevFABProps> = ({ screenName }) => {
   const [modalVisible, setModalVisible] = useState(false);
   const [networkTestVisible, setNetworkTestVisible] = useState(false);
+  const [activityTestVisible, setActivityTestVisible] = useState(false);
 
   if (!__DEV__) return null;
 
@@ -51,6 +53,19 @@ const DevFAB: React.FC<DevFABProps> = ({ screenName }) => {
         />
       </TouchableOpacity>
 
+      <TouchableOpacity
+        style={[styles.fab, { bottom: verticalScale(220) }]}
+        onPress={() => setActivityTestVisible(true)}
+        activeOpacity={0.8}
+      >
+        <Icon
+          name="swap-horizontal"
+          type="ionicon"
+          size={moderateScale(20)}
+          color={WHITE}
+        />
+      </TouchableOpacity>
+
       <DevReportModal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
@@ -59,6 +74,10 @@ const DevFAB: React.FC<DevFABProps> = ({ screenName }) => {
 
       {networkTestVisible && (
         <NetworkTest onClose={() => setNetworkTestVisible(false)} />
+      )}
+
+      {activityTestVisible && (
+        <ActivitySwitchingTest onTestComplete={() => setActivityTestVisible(false)} />
       )}
     </>
   );

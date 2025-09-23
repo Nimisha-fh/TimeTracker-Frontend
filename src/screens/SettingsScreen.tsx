@@ -2,12 +2,12 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { useAppDispatch, useAppSelector } from '../store/hooks';
-import { logout, getProfile } from '../store/slices/authSlice';
-import { getCurrentWorkday } from '../store/slices/workdaySlice';
-import { clearSession, hardRefresh } from '../utils/sessionUtils';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { logout, getProfile } from '@/store/slices/authSlice';
+import { getCurrentWorkday } from '@/store/slices/workdaySlice';
+import { clearSession, hardRefresh } from '@/utils/sessionUtils';
 import { Icon } from '@rneui/themed';
-import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, LIGHT_GRAY, WHITE } from '../constants/colors';
+import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, LIGHT_GRAY, WHITE } from '@/constants/colors';
 
 const SettingsScreen: React.FC = () => {
   console.log('🔧 [SETTINGS] SettingsScreen component rendered successfully!');

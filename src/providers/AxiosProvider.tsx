@@ -16,6 +16,8 @@ import { initializeActivityLogsService } from "@/services/ActivityLogs";
 import { initializeTrackingService } from "@/services/Tracking";
 import { initializeUploadsService } from "@/services/Uploads";
 import { initializeSessionsService } from "@/services/Sessions";
+import { initializeAdminService } from "@/services/AdminService";
+import { initializePhotoDatabaseService } from "@/services/PhotoDatabase";
 
 import { logout } from "@/store/slices/authSlice";
 import { useAppDispatch } from "@/store/hooks";
@@ -70,6 +72,8 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
         initializeTrackingService(axiosInstance);
         initializeUploadsService(axiosInstance);
         initializeSessionsService(axiosInstance);
+        initializeAdminService(axiosInstance);
+        initializePhotoDatabaseService(axiosInstance);
         
         // Background tracking service removed
         // SQLite storage service removed - using MongoDB backend instead
@@ -91,14 +95,31 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
             return config;
           }
 
-          const token = await secureTokenStorage.getAccessToken();
+          // Check if this is an admin endpoint
+          const isAdminEndpoint = config.url?.startsWith('/admin/');
+          
+          let token;
+          if (isAdminEndpoint) {
+            // Use admin token for admin endpoints
+            token = await secureTokenStorage.getItem('admin_token');
+            if (__DEV__) {
+              console.log(`[API→] ${config.method?.toUpperCase()} ${config.url} (adminAuth=${!!token})`);
+              if (token) {
+                console.log(`[API→] Admin token found: ${token.substring(0, 20)}...`);
+              } else {
+                console.log(`[API→] No admin token found for endpoint: ${config.url}`);
+              }
+            }
+          } else {
+            // Use regular user token for other endpoints
+            token = await secureTokenStorage.getAccessToken();
+            if (__DEV__) {
+              console.log(`[API→] ${config.method?.toUpperCase()} ${config.url} (hasAuth=${!!token})`);
+            }
+          }
+
           if (token && config.headers) {
             config.headers.Authorization = `Bearer ${token}`;
-            if (__DEV__) {
-              console.log(`[API→] ${config.method?.toUpperCase()} ${config.url} (hasAuth=true)`);
-            }
-          } else if (__DEV__) {
-            console.log(`[API→] ${config.method?.toUpperCase()} ${config.url} (hasAuth=false)`);
           }
         } catch (error) {
           console.error("Error getting token for request:", error);

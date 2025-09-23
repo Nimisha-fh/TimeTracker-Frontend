@@ -18,12 +18,14 @@
     },
     "plugins": [
       "expo-font",
-              [
-          "expo-location",
-          {
-            "locationWhenInUsePermission": "Allow TimeTracker to use your location for activity tracking."
-          }
-        ]
+      "expo-secure-store",
+      "expo-sqlite",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow TimeTracker to use your location for activity tracking."
+        }
+      ]
     ],
     "permissions": ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"],
     "ios": {
@@ -36,6 +38,7 @@
       }
     },
     "android": {
+      "package": "com.timetracker.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"

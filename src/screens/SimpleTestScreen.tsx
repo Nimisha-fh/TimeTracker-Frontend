@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useAppDispatch, useAppSelector } from '../store/hooks';
-import { getProfile, logout } from '../store/slices/authSlice';
-import { clearSession, hardRefresh } from '../utils/sessionUtils';
-import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, WHITE, LIGHT_GRAY } from '../constants/colors';
-import { horizontalScale, verticalScale, moderateScale } from '../utils/scaleUtils';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { getProfile, logout } from '@/store/slices/authSlice';
+import { clearSession, hardRefresh } from '@/utils/sessionUtils';
+import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, WHITE, LIGHT_GRAY } from '@/constants/colors';
+import { horizontalScale, verticalScale, moderateScale } from '@/utils/scaleUtils';
 
 const SimpleTestScreen: React.FC = () => {
   console.log('🔧 [SIMPLE_TEST] SimpleTestScreen component rendered successfully!');

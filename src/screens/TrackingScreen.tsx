@@ -27,7 +27,6 @@ import { horizontalScale, verticalScale, moderateScale } from "../utils/scaleUti
 import { getTrackingService, LocationPoint } from "../services/Tracking";
 import { getTodayBerlinDate } from "../utils/timeUtils";
 import { devReport } from "../utils/devReport";
-import DevFAB from "../components/DevFAB";
 import { useAppSelector } from "../store/hooks";
 import WebMap from "../components/WebMap";
 
@@ -754,8 +753,6 @@ const TrackingScreen: React.FC = () => {
 
       </ScrollView>
       
-      {/* Development diagnostics FAB */}
-      <DevFAB screenName="TrackingScreen" />
     </SafeAreaView>
   );
 };

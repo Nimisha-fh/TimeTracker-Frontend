@@ -43,7 +43,30 @@ export const epochToBerlinTime = (epochMs: number): string => {
 };
 
 /**
- * Convert epoch milliseconds to Berlin datetime string (YYYY-MM-DD HH:MM)
+ * Convert epoch milliseconds to Berlin time string with seconds (HH:MM:SS)
+ */
+export const epochToBerlinTimeWithSeconds = (epochMs: number): string => {
+  if (!Number.isFinite(epochMs) || epochMs <= 0) {
+    return "—";
+  }
+  
+  try {
+    const date = new Date(epochMs);
+    return date.toLocaleTimeString('en-US', { 
+      timeZone: 'Europe/Berlin',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    });
+  } catch (error) {
+    console.error('Error converting epoch to Berlin time with seconds:', error);
+    return "—";
+  }
+};
+
+/**
+ * Convert epoch milliseconds to Berlin datetime string (YYYY-MM-DD HH:MM:SS)
  */
 export const epochToBerlinDateTime = (epochMs: number): string => {
   if (!Number.isFinite(epochMs) || epochMs <= 0) {
@@ -59,6 +82,7 @@ export const epochToBerlinDateTime = (epochMs: number): string => {
       day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
+      second: '2-digit',
       hour12: false
     }).replace(',', '');
   } catch (error) {
