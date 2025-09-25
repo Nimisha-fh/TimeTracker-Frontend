@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useReducer } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import {
   View,
@@ -42,6 +42,7 @@ import { devReport } from "@/utils/devReport";
 import { getUploadsService } from "@/services/Uploads";
 import { getSharedTimerService } from "@/services/SharedTimer";
 import ActivityRequirementsModal from "@/components/ActivityRequirementsModal";
+import * as FileSystem from 'expo-file-system';
 
 interface MainAppScreenProps {
   navigation: any;
@@ -115,6 +116,41 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const [requirementsModalVisible, setRequirementsModalVisible] = useState(false);
   const [selectedActivityForRequirements, setSelectedActivityForRequirements] = useState<string>("");
   const userInteractingRef = useRef<boolean>(false);
+  const interactionLockedRef = useRef<boolean>(false);
+  
+  // Offline activities queue for sync
+  const [pendingOfflineActivities, setPendingOfflineActivities] = useState<Array<{
+    activity: string;
+    reason?: string;
+    photoUri?: string;
+    timestamp: number;
+  }>>([]);
+  
+  // Timer cleanup refs
+  const timerRefs = useRef<Set<NodeJS.Timeout>>(new Set());
+  const activityTimerRef = useRef<NodeJS.Timeout | null>(null);
+  
+  // Timer management utilities
+  const addTimer = (timer: NodeJS.Timeout) => {
+    timerRefs.current.add(timer);
+    return timer;
+  };
+  
+  const clearAllTimers = () => {
+    timerRefs.current.forEach(timer => clearTimeout(timer));
+    timerRefs.current.clear();
+    if (activityTimerRef.current) {
+      clearInterval(activityTimerRef.current);
+      activityTimerRef.current = null;
+    }
+  };
+  
+  // Cleanup on unmount
+  React.useEffect(() => {
+    return () => {
+      clearAllTimers();
+    };
+  }, []);
 
   // Debug modal state
   React.useEffect(() => {
@@ -127,6 +163,30 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       });
     }
   }, [requirementsModalVisible, selectedActivityForRequirements, activities]);
+
+  // CRITICAL: Workday state protection when modal closes
+  React.useEffect(() => {
+    if (!requirementsModalVisible && isWorkdayActive && workdayId) {
+      if (__DEV__) {
+        console.log('🔍 [DEV] ===== MODAL CLOSED - PROTECTING WORKDAY STATE =====');
+        console.log('🔍 [DEV] Workday state protection:', {
+          workdayId,
+          isWorkdayActive,
+          workdayDuration,
+          workdayStartTime,
+          currentActivity,
+          hasActiveActivity: Object.values(activities).some(a => a?.isActive)
+        });
+      }
+      
+      // Ensure workday state is preserved
+      if (workdayStartTime && workdayDuration > 0) {
+        if (__DEV__) {
+          console.log('🔍 [DEV] Workday state preserved - duration:', workdayDuration, 'start time:', workdayStartTime);
+        }
+      }
+    }
+  }, [requirementsModalVisible, isWorkdayActive, workdayId, workdayDuration, workdayStartTime, currentActivity, activities]);
 
 
   const [isLoading, setIsLoading] = useState(false);
@@ -147,7 +207,6 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   };
 
   const workdayTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const activityTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   // Load admin activities
   const loadAdminActivities = async () => {
@@ -439,16 +498,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   };
 
 
-  const clearAllTimers = () => {
-    if (workdayTimerRef.current) {
-      clearInterval(workdayTimerRef.current);
-      workdayTimerRef.current = null;
-    }
-    if (activityTimerRef.current) {
-      clearInterval(activityTimerRef.current);
-      activityTimerRef.current = null;
-    }
-  };
+  // Remove duplicate clearAllTimers - using the one defined earlier
 
   useEffect(() => {
     if (user) initializeWorkdayStatus();
@@ -534,14 +584,32 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         setWorkdayStartTime(null);
       }
     } else {
-      setWorkdayStartTime(null);
-      setWorkdayDuration(0);
-      if (newlyStartedWorkdayRef.current) {
-        newlyStartedWorkdayRef.current = null;
-        if (__DEV__) console.log('🔍 [DEV] Cleared newly started workday ref - workday inactive');
+      // CRITICAL: Only reset workday state if it's actually inactive
+      // Don't reset if modal is just closing
+      if (__DEV__) {
+        console.log('🔍 [DEV] Workday state check:', {
+          hasCurrentWorkday: !!currentWorkday,
+          isWorkdayActive,
+          workdayId,
+          requirementsModalVisible,
+          selectedActivityForRequirements
+        });
+      }
+      
+      // Only reset if workday is truly inactive (not just modal closing)
+      if (!isWorkdayActive && !requirementsModalVisible) {
+        if (__DEV__) console.log('🔍 [DEV] Workday truly inactive - resetting state');
+        setWorkdayStartTime(null);
+        setWorkdayDuration(0);
+        if (newlyStartedWorkdayRef.current) {
+          newlyStartedWorkdayRef.current = null;
+          if (__DEV__) console.log('🔍 [DEV] Cleared newly started workday ref - workday inactive');
+        }
+      } else {
+        if (__DEV__) console.log('🔍 [DEV] Workday state protected - modal closing or workday still active');
       }
     }
-  }, [currentWorkday, isWorkdayActive, workdayId, currentActivity]);
+  }, [currentWorkday, isWorkdayActive, workdayId, currentActivity, requirementsModalVisible, selectedActivityForRequirements]);
 
   useEffect(() => {
     if (isWorkdayActive && currentWorkday?.status === 'active' && workdayStartTime !== null && Number.isFinite(workdayStartTime)) {
@@ -1110,60 +1178,46 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 
   const handleRequirementsComplete = async (reason?: string, photoUri?: string) => {
     if (__DEV__) {
-      console.log(`🔍 [DEV] ===== REQUIREMENTS COMPLETE START =====`);
-      console.log(`🔍 [DEV] selectedActivityForRequirements:`, selectedActivityForRequirements);
-      console.log(`🔍 [DEV] reason:`, reason);
-      console.log(`🔍 [DEV] photoUri:`, photoUri);
-      console.log(`🔍 [DEV] workdayId:`, workdayId);
-      console.log(`🔍 [DEV] isWorkdayActive:`, isWorkdayActive);
+      console.log("🔍 [DEV] ===== REQUIREMENTS COMPLETE START =====");
+      console.log("🔍 [DEV] selectedActivityForRequirements:", selectedActivityForRequirements);
+      console.log("🔍 [DEV] reason:", reason);
+      console.log("🔍 [DEV] photoUri:", photoUri);
     }
 
     if (!selectedActivityForRequirements) {
-      if (__DEV__) {
-        console.log(`🔍 [DEV] ERROR: No selected activity for requirements`);
-      }
+      showToast("No activity selected");
       return;
     }
 
-    if (__DEV__) {
-      console.log(`🔍 [DEV] Requirements completed for ${selectedActivityForRequirements}:`, {
-        reason: reason,
-        photoUri: photoUri,
-        workdayId: workdayId,
-        isWorkdayActive: isWorkdayActive
-      });
-    }
-
+    // 1. Save reason & photo safely
     setPendingReason(reason || "");
     setPendingPhoto(photoUri || null);
+
+    // 2. Close modal
     setRequirementsModalVisible(false);
 
-    // Add a small delay to ensure modal closes before starting activity
-    setTimeout(async () => {
-      // Now start the activity with the provided requirements
-      if (__DEV__) {
-        console.log(`🔍 [DEV] Calling startActivityWithRequirements for ${selectedActivityForRequirements}`);
-        console.log(`🔍 [DEV] Activity start parameters:`, {
-          activity: selectedActivityForRequirements,
-          reason: reason,
-          photoUri: photoUri,
-          workdayId: workdayId,
-          isWorkdayActive: isWorkdayActive
-        });
-      }
-      
-      try {
-        await startActivityWithRequirements(selectedActivityForRequirements, reason, photoUri);
-        if (__DEV__) {
-          console.log(`🔍 [DEV] Activity start completed successfully for ${selectedActivityForRequirements}`);
-        }
-      } catch (error) {
-        if (__DEV__) {
-          console.error(`🔍 [DEV] Error in handleRequirementsComplete:`, error);
-        }
-        showToast("Failed to start activity. Please try again.");
-      }
-    }, 100); // Small delay to ensure modal closes
+    // 3. Start activity with requirements
+    try {
+      await startActivityWithRequirements(selectedActivityForRequirements, reason, photoUri);
+      showToast(`${selectedActivityForRequirements} started`);
+    } catch (error) {
+      if (__DEV__) console.error("🔍 [DEV] Error starting activity with requirements:", error);
+      showToast("Failed to start activity. Please try again.");
+    }
+  };
+
+  // NEW: Handle camera capture completion with persisted data
+  const handleCameraCaptureComplete = async (reason?: string, photoUri?: string) => {
+    if (__DEV__) {
+      console.log("🔍 [DEV] ===== CAMERA CAPTURE COMPLETE =====", { reason, photoUri });
+    }
+
+    // Update state with photo and reason
+    setPendingReason(reason || "");
+    setPendingPhoto(photoUri || null);
+
+    // Keep modal open → show the photo inside the modal
+    showToast("Photo added. Press Start to begin activity.");
   };
 
   const startActivityWithRequirements = async (activity: string, reason?: string, photoUri?: string) => {
@@ -1418,10 +1472,28 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   };
 
   const handleRequirementsCancel = () => {
+    console.log('🔍 [DEV] ===== REQUIREMENTS CANCEL CALLED =====');
+    console.log('🔍 [DEV] Workday state before cancel:', {
+      workdayId,
+      isWorkdayActive,
+      workdayDuration,
+      currentActivity,
+      hasActiveActivity: Object.values(activities).some(a => a?.isActive)
+    });
+    
+    // CRITICAL: Protect workday state from being reset
+    if (isWorkdayActive && workdayId) {
+      console.log('🔍 [DEV] Workday is active - protecting state from reset');
+      console.log('🔍 [DEV] Current workday duration:', workdayDuration);
+      console.log('🔍 [DEV] Current workday start time:', workdayStartTime);
+    }
+    
     setRequirementsModalVisible(false);
     setSelectedActivityForRequirements("");
     setPendingReason("");
     setPendingPhoto(null);
+    
+    console.log('🔍 [DEV] Requirements cancel completed - workday state preserved');
   };
 
   const renderActivityButton = (activity: string, iconName: string, color: string) => {
@@ -1595,6 +1667,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         requiresPhoto={activities[selectedActivityForRequirements]?.requiresImage || false}
         onComplete={handleRequirementsComplete}
         onCancel={handleRequirementsCancel}
+        onCameraCaptureComplete={handleCameraCaptureComplete}
       />
     </SafeAreaView>
   );

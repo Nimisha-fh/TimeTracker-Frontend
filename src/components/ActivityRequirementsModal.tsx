@@ -11,6 +11,8 @@ import {
 } from 'react-native';
 import { Icon } from '@rneui/themed';
 import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { horizontalScale, verticalScale, moderateScale } from '@/utils/scaleUtils';
 import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, WHITE, LIGHT_GRAY } from '@/constants/colors';
 import { getUploadsService } from '@/services/Uploads';
@@ -23,6 +25,9 @@ const showToast = (message: string) => {
   // For now, we'll just log it
 };
 
+// Constants for data persistence
+const PENDING_KEY = 'pending_activity_v1';
+
 interface ActivityRequirementsModalProps {
   visible: boolean;
   activityName: string;
@@ -30,6 +35,7 @@ interface ActivityRequirementsModalProps {
   requiresPhoto: boolean;
   onComplete: (reason?: string, photoUri?: string) => void;
   onCancel: () => void;
+  onCameraCaptureComplete?: (reason?: string, photoUri?: string) => void;
 }
 
 const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
@@ -39,12 +45,15 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
   requiresPhoto,
   onComplete,
   onCancel,
+  onCameraCaptureComplete,
 }) => {
   const [reason, setReason] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [modalMounted, setModalMounted] = useState(false);
 
   // Debug state changes
   React.useEffect(() => {
@@ -111,26 +120,45 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
 
   const handleCameraCapture = async () => {
     try {
-      console.log('🔍 [DEV] Starting camera capture...');
+      console.log('🔍 [DEV] ===== CAMERA CAPTURE STARTED (YOUR APPROACH) =====');
+      console.log('🔍 [DEV] Modal state before camera:', {
+        visible,
+        activityName,
+        reason,
+        isLoading,
+        isUploading
+      });
       
-      // Check current permissions first
-      const currentPermissions = await ImagePicker.getCameraPermissionsAsync();
-      console.log('🔍 [DEV] Current camera permissions:', currentPermissions);
+      // Set camera active before launch
+      setCameraActive(true);
+      console.log('🔍 [DEV] Camera active state set to true');
       
-      // Request camera permissions
+      // 1) Persist minimal info BEFORE camera
+      const pendingData = {
+        activityName,
+        reason,
+        ts: Date.now()
+      };
+      await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pendingData));
+      console.log('🔍 [DEV] Data persisted to AsyncStorage:', pendingData);
+
+      // 2) Close modal (avoid in-memory loss during external camera)
+      console.log('🔍 [DEV] Closing modal to prevent memory loss...');
+      onCancel(); // This will close the modal
+
+      // 3) Ensure permission then launch
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       console.log('🔍 [DEV] Camera permission request result:', status);
       
       if (status !== 'granted') {
+        console.log('🔍 [DEV] Camera permission denied');
         Alert.alert('Permission Required', 'Camera permission is required to capture photos. Please enable camera access in your device settings.');
         return;
       }
 
       console.log('🔍 [DEV] Camera permission granted, launching camera...');
-
-      // Use the correct configuration for SDK 54
       const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: 'images',
         allowsEditing: false,
         quality: 0.7,
         base64: false,
@@ -140,64 +168,76 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
       console.log('🔍 [DEV] Camera result:', {
         canceled: result.canceled,
         hasAssets: result.assets && result.assets.length > 0,
-        assetUri: result.assets?.[0]?.uri,
-        fullResult: result
+        assetUri: result.assets?.[0]?.uri
       });
 
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
-        console.log('🔍 [DEV] Photo captured successfully:', asset.uri);
-        
-        // Set the photo URI immediately for preview
-        setPhotoUri(asset.uri);
-        
-        // Store photo in database (with fallback to local storage)
-        try {
-          console.log('🔍 [DEV] Storing photo in database...');
-          setIsUploading(true);
-          
-          const photoDatabaseService = getPhotoDatabaseService();
-          const file = {
-            uri: asset.uri,
-            type: asset.type || 'image/jpeg',
-            name: `photo_${Date.now()}.jpg`,
-            size: asset.fileSize || 0,
-          };
-          
-          const storageResult = await photoDatabaseService.storePhotoFile(file, undefined, 'activity_requirement');
-          
-          if (storageResult.success && storageResult.data) {
-            console.log('🔍 [DEV] Photo stored in database successfully:', storageResult.data);
-            setUploadedPhotoUrl(storageResult.data.photo_url);
-            showToast('Photo captured and stored successfully!');
-          } else {
-            console.log('🔍 [DEV] Database storage failed, using local URI:', storageResult.error);
-            setUploadedPhotoUrl(asset.uri); // Fallback to local URI
-            showToast('Photo captured (stored locally)');
-          }
-        } catch (storageError) {
-          console.log('🔍 [DEV] Storage error, using local URI:', storageError);
-          setUploadedPhotoUrl(asset.uri); // Fallback to local URI
-          showToast('Photo captured (stored locally)');
-        } finally {
-          setIsUploading(false);
-        }
-      } else {
-        console.log('🔍 [DEV] Camera capture was canceled or no asset');
-        Alert.alert('Camera Issue', 'Camera capture was canceled. Please try again.');
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        console.log('🔍 [DEV] Camera capture was canceled');
+        // User cancelled -> reopen modal
+        // Note: We can't reopen modal from here since we're outside the component
+        // The parent component should handle this
+        return;
       }
+
+      const asset = result.assets[0];
+      console.log('🔍 [DEV] Photo captured successfully:', asset.uri);
+
+      // 4) Use the original URI (simplified approach for now)
+      const dest = asset.uri;
+      console.log('🔍 [DEV] Using original photo URI:', dest);
+
+      // 5) Store final pending with photoUri
+      const raw = await AsyncStorage.getItem(PENDING_KEY);
+      const pending = raw ? JSON.parse(raw) : {};
+      pending.photoUri = dest;
+      await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+      console.log('🔍 [DEV] Updated pending data with photoUri:', pending);
+
+      // 6) Reopen modal and populate UI from persisted data
+      // Use the new callback to reopen modal with persisted data
+      if (onCameraCaptureComplete) {
+        console.log('🔍 [DEV] Triggering modal reopen with persisted data');
+        onCameraCaptureComplete(pending.reason, pending.photoUri);
+      } else if (onComplete) {
+        console.log('🔍 [DEV] Fallback: Using onComplete for modal reopen');
+        onComplete(pending.reason, pending.photoUri);
+      }
+
     } catch (error) {
-      console.error('🔍 [DEV] Error capturing photo:', error);
-      Alert.alert('Camera Error', 'Failed to capture photo. This might be due to camera permissions or device issues. Please try again.');
+      console.error('🔍 [DEV] Error in camera capture:', error);
+      Alert.alert('Camera Error', 'Failed to capture photo. Please try again.');
+    } finally {
+      // CRITICAL: Reset camera active state
+      setCameraActive(false);
+      console.log('🔍 [DEV] Camera active state reset to false');
     }
   };
 
   const handleImagePicker = async () => {
     try {
-      console.log('🔍 [DEV] Starting image picker...');
+      console.log('🔍 [DEV] ===== IMAGE PICKER STARTED =====');
+      console.log('🔍 [DEV] Modal state before gallery:', {
+        visible,
+        activityName,
+        isLoading,
+        isUploading
+      });
+      
+      // Set camera active for gallery too (same pattern)
+      setCameraActive(true);
+      console.log('🔍 [DEV] Camera active state set to true for gallery');
+      
+      // Persist data before gallery (same as camera)
+      const pendingData = {
+        activityName,
+        reason,
+        ts: Date.now()
+      };
+      await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pendingData));
+      console.log('🔍 [DEV] Data persisted to AsyncStorage for gallery:', pendingData);
       
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: 'images',
         allowsEditing: false,
         quality: 0.7,
         base64: false,
@@ -213,6 +253,13 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
         console.log('🔍 [DEV] Image selected successfully:', asset.uri);
+        
+        // Update pending data with photo URI (same as camera)
+        const raw = await AsyncStorage.getItem(PENDING_KEY);
+        const pending = raw ? JSON.parse(raw) : {};
+        pending.photoUri = asset.uri;
+        await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+        console.log('🔍 [DEV] Updated pending data with gallery photo:', pending);
         
         // Set the photo URI immediately for preview
         setPhotoUri(asset.uri);
@@ -254,74 +301,44 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
     } catch (error) {
       console.error('🔍 [DEV] Error picking image:', error);
       Alert.alert('Error', 'Failed to pick image. Please try again.');
+    } finally {
+      // CRITICAL: Reset camera active state for gallery too
+      setCameraActive(false);
+      console.log('🔍 [DEV] Camera active state reset to false for gallery');
     }
   };
 
-  const handleSubmit = () => {
-    console.log('🔍 [DEV] Modal handleSubmit called:', {
-      requiresReason,
-      reason: reason.trim(),
-      requiresPhoto,
-      uploadedPhotoUrl,
-      photoUri,
-      isUploading,
-      isLoading
-    });
-
-    if (requiresReason && !reason.trim()) {
-      console.log('🔍 [DEV] Reason validation failed - no reason provided');
-      Alert.alert('Required Field', 'Please enter a reason for this activity.');
-      return;
-    }
-
-    if (requiresPhoto && !photoUri) {
-      console.log('🔍 [DEV] Photo validation failed - no photo URI');
-      Alert.alert('Required Field', 'Please capture or select a photo for this activity.');
-      return;
-    }
-
-    if (isUploading) {
-      console.log('🔍 [DEV] Upload still in progress, cannot submit');
-      Alert.alert('Please Wait', 'Photo is still uploading. Please wait...');
-      return;
-    }
-
-    const finalPhotoUri = uploadedPhotoUrl || photoUri;
-    console.log('🔍 [DEV] All validations passed, calling onComplete with:', {
-      reason: reason.trim() || undefined,
-      photoUri: finalPhotoUri || undefined
-    });
-
-    console.log('🔍 [DEV] Photo storage status:', {
-      hasPhotoUri: !!photoUri,
-      hasUploadedPhotoUrl: !!uploadedPhotoUrl,
-      finalPhotoUri: finalPhotoUri,
-      photoStored: !!uploadedPhotoUrl ? 'YES (in database)' : 'NO (local only)'
-    });
-
-    console.log('🔍 [DEV] ===== CALLING onComplete FUNCTION =====');
-    console.log('🔍 [DEV] onComplete function exists:', typeof onComplete === 'function');
-    
-    setIsLoading(true);
-    
-    try {
-      onComplete(reason.trim() || undefined, finalPhotoUri || undefined);
-      console.log('🔍 [DEV] onComplete called successfully');
-    } catch (error) {
-      console.error('🔍 [DEV] Error calling onComplete:', error);
-    }
-  };
+  // Removed handleSubmit - using onComplete directly in button
 
   const handleCancel = () => {
+    console.log('🔍 [DEV] ===== MODAL CANCEL CALLED =====');
+    console.log('🔍 [DEV] Modal state before cancel:', {
+      visible,
+      activityName,
+      hasReason: !!reason,
+      hasPhoto: !!photoUri,
+      isLoading,
+      isUploading
+    });
+    
+    // Reset camera active state on cancel
+    setCameraActive(false);
+    console.log('🔍 [DEV] Camera active state reset to false on cancel');
+    
     setReason('');
     setPhotoUri(null);
     setUploadedPhotoUrl(null);
+    
+    console.log('🔍 [DEV] Calling onCancel...');
     onCancel();
+    console.log('🔍 [DEV] onCancel completed');
   };
 
 
 
-  const isSubmitDisabled = isLoading || isUploading || (requiresReason && !reason.trim()) || (requiresPhoto && !photoUri);
+  const isSubmitDisabled = isLoading || isUploading || 
+    (requiresReason && reason.trim() === "") || 
+    (requiresPhoto && !photoUri);
   
   // Debug submit button state
   React.useEffect(() => {
@@ -353,9 +370,78 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
     }
   }, [visible, activityName, requiresReason, requiresPhoto, reason, photoUri, isUploading, isLoading]);
 
+  // CRITICAL: Restore modal state after app reload/crash
+  React.useEffect(() => {
+    if (visible) {
+      console.log('🔍 [DEV] Modal became visible - checking for pending data...');
+      
+      const loadPendingData = async () => {
+        try {
+          const raw = await AsyncStorage.getItem(PENDING_KEY);
+          if (raw) {
+            const pending = JSON.parse(raw);
+            console.log('🔍 [DEV] Found pending data:', pending);
+            
+            // Restore reason if available
+            if (pending.reason) {
+              setReason(pending.reason);
+              console.log('🔍 [DEV] Restored reason:', pending.reason);
+            }
+            
+            // Restore photo if available
+            if (pending.photoUri) {
+              setPhotoUri(pending.photoUri);
+              console.log('🔍 [DEV] Restored photo URI:', pending.photoUri);
+            }
+          } else {
+            console.log('🔍 [DEV] No pending data found');
+          }
+        } catch (error) {
+          console.error('🔍 [DEV] Error loading pending data:', error);
+        }
+      };
+      
+      loadPendingData();
+    }
+  }, [visible]);
+
+  // Debug button states
+  React.useEffect(() => {
+    if (visible && __DEV__) {
+      console.log(`🔍 [DEV] Button states for ${activityName}:`, {
+        cameraButtonDisabled: isLoading || isUploading,
+        galleryButtonDisabled: isLoading || isUploading,
+        submitButtonDisabled: isSubmitDisabled,
+        isLoading,
+        isUploading
+      });
+    }
+  }, [visible, activityName, isLoading, isUploading, isSubmitDisabled]);
+
+  // CRITICAL: Modal mounting and unmounting protection
+  React.useEffect(() => {
+    if (visible) {
+      setModalMounted(true);
+      console.log('🔍 [DEV] Modal mounted and visible');
+    } else if (!cameraActive) {
+      setModalMounted(false);
+      console.log('🔍 [DEV] Modal unmounted (not camera active)');
+    }
+  }, [visible, cameraActive]);
+
+  // CRITICAL: Modal persistence logic
+  const shouldShowModal = visible || (cameraActive && modalMounted);
+  
+  console.log('🔍 [DEV] Modal visibility check:', {
+    visible,
+    cameraActive,
+    modalMounted,
+    shouldShowModal
+  });
+
   return (
     <Modal
-      visible={visible}
+      visible={shouldShowModal}
       transparent
       animationType="slide"
       onRequestClose={handleCancel}
@@ -396,8 +482,11 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
                 
                 <View style={styles.photoButtonsContainer}>
                   <TouchableOpacity
-                    style={[styles.photoButton, isUploading && styles.disabledButton]}
-                    onPress={handleCameraCapture}
+                    style={[styles.photoButton, (isLoading || isUploading) && styles.disabledButton]}
+                    onPress={() => {
+                      console.log('🔍 [DEV] Camera button pressed');
+                      handleCameraCapture();
+                    }}
                     disabled={isLoading || isUploading}
                   >
                     <Icon name="camera" type="ionicon" color={WHITE} size={moderateScale(20)} />
@@ -407,8 +496,11 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={[styles.photoButton, isUploading && styles.disabledButton]}
-                    onPress={handleImagePicker}
+                    style={[styles.photoButton, (isLoading || isUploading) && styles.disabledButton]}
+                    onPress={() => {
+                      console.log('🔍 [DEV] Gallery button pressed');
+                      handleImagePicker();
+                    }}
                     disabled={isLoading || isUploading}
                   >
                     <Icon name="image" type="ionicon" color={WHITE} size={moderateScale(20)} />
@@ -471,7 +563,7 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
                 isSubmitDisabled && styles.disabledButton,
                 { borderWidth: 2, borderColor: isSubmitDisabled ? '#ccc' : '#4CAF50' }
               ]}
-              onPress={handleSubmit}
+              onPress={() => onComplete(reason, photoUri || undefined)}
               disabled={isSubmitDisabled}
             >
               <Text style={[
