@@ -970,7 +970,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         console.log(`🔍 [DEV] Checking requirements for ${activity}:`, {
           requiresReason: targetActivityState.requiresReason,
           requiresImage: targetActivityState.requiresImage,
-          fullState: targetActivityState
+          fullState: targetActivityState,
+          allActivities: activities
         });
       }
       
@@ -979,7 +980,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           console.log(`🔍 [DEV] Activity ${activity} requires input:`, {
             requiresReason: targetActivityState.requiresReason,
             requiresImage: targetActivityState.requiresImage,
-            activityName: activity
+            activityName: activity,
+            targetActivityState: targetActivityState
           });
           console.log(`🔍 [DEV] Showing requirements modal for ${activity} - FUNCTION SHOULD RETURN HERE`);
         }
@@ -987,6 +989,11 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         setRequirementsModalVisible(true);
         if (__DEV__) {
           console.log(`🔍 [DEV] Requirements modal set to visible, returning from handleActivityPress`);
+          console.log(`🔍 [DEV] Modal state after setting:`, {
+            selectedActivityForRequirements: activity,
+            requirementsModalVisible: true,
+            activityType: getActivityTypeMapping()[activity]
+          });
         }
         return;
       }
@@ -1604,6 +1611,30 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         workdayId={workdayId || undefined}
         activityType={getActivityTypeMapping()[selectedActivityForRequirements] || undefined}
       />
+      
+      {/* Debug modal state */}
+      {__DEV__ && (
+        <View style={{ position: 'absolute', top: 50, left: 10, backgroundColor: 'rgba(0,0,0,0.8)', padding: 10, borderRadius: 5 }}>
+          <Text style={{ color: 'white', fontSize: 12 }}>
+            Modal: {requirementsModalVisible ? 'VISIBLE' : 'HIDDEN'}
+          </Text>
+          <Text style={{ color: 'white', fontSize: 12 }}>
+            Activity: {selectedActivityForRequirements || 'NONE'}
+          </Text>
+          <Text style={{ color: 'white', fontSize: 12 }}>
+            Requires Reason: {activities[selectedActivityForRequirements]?.requiresReason ? 'YES' : 'NO'}
+          </Text>
+          <Text style={{ color: 'white', fontSize: 12 }}>
+            Requires Photo: {activities[selectedActivityForRequirements]?.requiresImage ? 'YES' : 'NO'}
+          </Text>
+          <Text style={{ color: 'white', fontSize: 12 }}>
+            Activity Type: {getActivityTypeMapping()[selectedActivityForRequirements] || 'NONE'}
+          </Text>
+          <Text style={{ color: 'white', fontSize: 12 }}>
+            Workday ID: {workdayId || 'NONE'}
+          </Text>
+        </View>
+      )}
     </SafeAreaView>
   );
 };
