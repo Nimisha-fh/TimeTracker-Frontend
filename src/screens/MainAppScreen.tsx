@@ -975,11 +975,24 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         });
       }
       
-      if (targetActivityState.requiresReason || targetActivityState.requiresImage) {
+      // Check if activity requires reason or photo
+      const needsReason = targetActivityState.requiresReason;
+      const needsPhoto = targetActivityState.requiresImage;
+      
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Activity requirements check for ${activity}:`, {
+          needsReason,
+          needsPhoto,
+          targetActivityState,
+          allActivities: activities
+        });
+      }
+      
+      if (needsReason || needsPhoto) {
         if (__DEV__) {
           console.log(`🔍 [DEV] Activity ${activity} requires input:`, {
-            requiresReason: targetActivityState.requiresReason,
-            requiresImage: targetActivityState.requiresImage,
+            requiresReason: needsReason,
+            requiresImage: needsPhoto,
             activityName: activity,
             targetActivityState: targetActivityState
           });
@@ -1001,7 +1014,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       if (__DEV__) {
         console.log(`🔍 [DEV] ===== STARTING REGULAR ACTIVITY LOGIC =====`);
         console.log(`🔍 [DEV] This should NOT happen for activities with requirements!`);
-        console.log(`🔍 [DEV] Activity: ${activity}, requiresReason: ${targetActivityState.requiresReason}, requiresImage: ${targetActivityState.requiresImage}`);
+        console.log(`🔍 [DEV] Activity: ${activity}, requiresReason: ${needsReason}, requiresImage: ${needsPhoto}`);
+        console.log(`🔍 [DEV] If you see this log, the modal should have opened instead!`);
       }
 
           setIsLoading(true);
