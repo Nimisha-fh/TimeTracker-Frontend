@@ -365,6 +365,8 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
       console.log('🔍 [DEV] onComplete called successfully');
     } catch (error) {
       console.error('🔍 [DEV] Error calling onComplete:', error);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -372,6 +374,8 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
     setReason('');
     setPhotoUri(null);
     setUploadedPhotoUrl(null);
+    setIsLoading(false);
+    setIsUploading(false);
     onCancel();
   };
 
