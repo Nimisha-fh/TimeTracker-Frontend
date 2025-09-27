@@ -1601,6 +1601,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         requiresPhoto={activities[selectedActivityForRequirements]?.requiresImage || false}
         onComplete={handleRequirementsComplete}
         onCancel={handleRequirementsCancel}
+        workdayId={workdayId || undefined}
+        activityType={getActivityTypeMapping()[selectedActivityForRequirements] || undefined}
       />
     </SafeAreaView>
   );

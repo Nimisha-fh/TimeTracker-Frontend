@@ -30,6 +30,8 @@ interface ActivityRequirementsModalProps {
   requiresPhoto: boolean;
   onComplete: (reason?: string, photoUri?: string) => void;
   onCancel: () => void;
+  workdayId?: string;
+  activityType?: string;
 }
 
 const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
@@ -39,6 +41,8 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
   requiresPhoto,
   onComplete,
   onCancel,
+  workdayId,
+  activityType,
 }) => {
   const [reason, setReason] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
@@ -111,24 +115,16 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
 
   const handleCameraCapture = async () => {
     try {
-      console.log('🔍 [DEV] Starting camera capture...');
-      
-      // Check current permissions first
-      const currentPermissions = await ImagePicker.getCameraPermissionsAsync();
-      console.log('🔍 [DEV] Current camera permissions:', currentPermissions);
+      console.log('🔍 Capturing photo...');
       
       // Request camera permissions
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
-      console.log('🔍 [DEV] Camera permission request result:', status);
       
       if (status !== 'granted') {
         Alert.alert('Permission Required', 'Camera permission is required to capture photos. Please enable camera access in your device settings.');
         return;
       }
 
-      console.log('🔍 [DEV] Camera permission granted, launching camera...');
-
-      // Use the correct configuration for SDK 54
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: false,
@@ -137,64 +133,92 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         exif: false,
       });
 
-      console.log('🔍 [DEV] Camera result:', {
-        canceled: result.canceled,
-        hasAssets: result.assets && result.assets.length > 0,
-        assetUri: result.assets?.[0]?.uri,
-        fullResult: result
-      });
-
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
-        console.log('🔍 [DEV] Photo captured successfully:', asset.uri);
+        console.log('✅ Photo captured:', asset.uri);
         
         // Set the photo URI immediately for preview
         setPhotoUri(asset.uri);
         
-        // Store photo in database (with fallback to local storage)
-        try {
-          console.log('🔍 [DEV] Storing photo in database...');
-          setIsUploading(true);
-          
-          const photoDatabaseService = getPhotoDatabaseService();
-          const file = {
-            uri: asset.uri,
-            type: asset.type || 'image/jpeg',
-            name: `photo_${Date.now()}.jpg`,
-            size: asset.fileSize || 0,
-          };
-          
-          const storageResult = await photoDatabaseService.storePhotoFile(file, undefined, 'activity_requirement');
-          
-          if (storageResult.success && storageResult.data) {
-            console.log('🔍 [DEV] Photo stored in database successfully:', storageResult.data);
-            setUploadedPhotoUrl(storageResult.data.photo_url);
-            showToast('Photo captured and stored successfully!');
-          } else {
-            console.log('🔍 [DEV] Database storage failed, using local URI:', storageResult.error);
-            setUploadedPhotoUrl(asset.uri); // Fallback to local URI
-            showToast('Photo captured (stored locally)');
-          }
-        } catch (storageError) {
-          console.log('🔍 [DEV] Storage error, using local URI:', storageError);
-          setUploadedPhotoUrl(asset.uri); // Fallback to local URI
-          showToast('Photo captured (stored locally)');
-        } finally {
-          setIsUploading(false);
-        }
+        // Upload photo with auto-start
+        await uploadPhotoWithAutoStart(asset.uri);
       } else {
-        console.log('🔍 [DEV] Camera capture was canceled or no asset');
-        Alert.alert('Camera Issue', 'Camera capture was canceled. Please try again.');
+        console.log('🔍 [DEV] Camera capture was canceled');
       }
     } catch (error) {
-      console.error('🔍 [DEV] Error capturing photo:', error);
-      Alert.alert('Camera Error', 'Failed to capture photo. This might be due to camera permissions or device issues. Please try again.');
+      console.error('❌ Error capturing photo:', error);
+      Alert.alert('Camera Error', 'Failed to capture photo. Please try again.');
+    }
+  };
+
+  const uploadPhotoWithAutoStart = async (photoUri: string) => {
+    try {
+      console.log('📤 Uploading photo + auto-start');
+      setIsUploading(true);
+      
+      // Get current workday ID and activity type from props
+      if (!workdayId || !activityType) {
+        console.error('❌ Missing workdayId or activityType for auto-start');
+        showToast('Missing required data for auto-start');
+        return;
+      }
+      
+      // Build FormData
+      const formData = new FormData();
+      formData.append('file', {
+        uri: photoUri,
+        name: `photo_${Date.now()}.jpg`,
+        type: 'image/jpeg'
+      } as any);
+      formData.append('workday_id', workdayId);
+      formData.append('activity_type', activityType);
+      formData.append('context', 'activity_requirement');
+      formData.append('auto_start', 'true');
+      
+      if (reason) {
+        formData.append('reason', reason);
+      }
+      
+      // Get auth token
+      const { secureTokenStorage } = await import('@/utils/secureStorage');
+      const token = await secureTokenStorage.getAccessToken();
+      
+      // Call API
+      const response = await fetch('http://192.168.178.157:8000/uploads/photo', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        },
+        body: formData
+      });
+      
+      const responseData = await response.json();
+      
+      if (responseData.success && responseData.data?.activity) {
+        const activity = responseData.data.activity;
+        console.log('✅ Photo uploaded:', responseData.data.photo_url);
+        console.log('⚡ Activity auto-started:', activity.id);
+        
+        setUploadedPhotoUrl(responseData.data.photo_url);
+        showToast('Photo uploaded & activity started');
+        
+        // Call onComplete with the activity data
+        onComplete(reason, responseData.data.photo_url);
+      } else {
+        console.error('❌ Upload failed:', responseData.error);
+        showToast('Upload failed, please try again');
+      }
+    } catch (error) {
+      console.error('❌ Error uploading photo:', error);
+      showToast('Upload failed, please try again');
+    } finally {
+      setIsUploading(false);
     }
   };
 
   const handleImagePicker = async () => {
     try {
-      console.log('🔍 [DEV] Starting image picker...');
+      console.log('🔍 Selecting photo from gallery...');
       
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -204,55 +228,20 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         exif: false,
       });
 
-      console.log('🔍 [DEV] Image picker result:', {
-        canceled: result.canceled,
-        hasAssets: result.assets && result.assets.length > 0,
-        assetUri: result.assets?.[0]?.uri
-      });
-
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
-        console.log('🔍 [DEV] Image selected successfully:', asset.uri);
+        console.log('✅ Photo selected:', asset.uri);
         
         // Set the photo URI immediately for preview
         setPhotoUri(asset.uri);
         
-        // Store photo in database
-        try {
-          console.log('🔍 [DEV] Storing selected photo in database...');
-          setIsUploading(true);
-          
-          const photoDatabaseService = getPhotoDatabaseService();
-          const file = {
-            uri: asset.uri,
-            type: asset.type || 'image/jpeg',
-            name: `photo_${Date.now()}.jpg`,
-            size: asset.fileSize || 0,
-          };
-          
-          const storageResult = await photoDatabaseService.storePhotoFile(file, undefined, 'activity_requirement');
-          
-          if (storageResult.success && storageResult.data) {
-            console.log('🔍 [DEV] Photo stored in database successfully:', storageResult.data);
-            setUploadedPhotoUrl(storageResult.data.photo_url);
-            showToast('Photo selected and stored successfully!');
-          } else {
-            console.log('🔍 [DEV] Database storage failed, using local URI:', storageResult.error);
-            setUploadedPhotoUrl(asset.uri); // Fallback to local URI
-            showToast('Photo selected (stored locally)');
-          }
-        } catch (storageError) {
-          console.log('🔍 [DEV] Storage error, using local URI:', storageError);
-          setUploadedPhotoUrl(asset.uri); // Fallback to local URI
-          showToast('Photo selected (stored locally)');
-        } finally {
-          setIsUploading(false);
-        }
+        // Upload photo with auto-start
+        await uploadPhotoWithAutoStart(asset.uri);
       } else {
-        console.log('🔍 [DEV] Image picker was canceled or no asset');
+        console.log('🔍 [DEV] Image picker was canceled');
       }
     } catch (error) {
-      console.error('🔍 [DEV] Error picking image:', error);
+      console.error('❌ Error picking image:', error);
       Alert.alert('Error', 'Failed to pick image. Please try again.');
     }
   };
