@@ -116,17 +116,6 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const [selectedActivityForRequirements, setSelectedActivityForRequirements] = useState<string>("");
   const userInteractingRef = useRef<boolean>(false);
 
-  // Debug modal state
-  React.useEffect(() => {
-    if (__DEV__) {
-      console.log(`🔍 [DEV] Modal state changed:`, {
-        visible: requirementsModalVisible,
-        activityName: selectedActivityForRequirements,
-        requiresReason: activities[selectedActivityForRequirements]?.requiresReason || false,
-        requiresPhoto: activities[selectedActivityForRequirements]?.requiresImage || false
-      });
-    }
-  }, [requirementsModalVisible, selectedActivityForRequirements, activities]);
 
 
   const [isLoading, setIsLoading] = useState(false);
@@ -1567,29 +1556,6 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         activityType={getActivityTypeMapping()[selectedActivityForRequirements] || undefined}
       />
       
-      {/* Debug modal state */}
-      {__DEV__ && (
-        <View style={{ position: 'absolute', top: 50, left: 10, backgroundColor: 'rgba(0,0,0,0.8)', padding: 10, borderRadius: 5 }}>
-          <Text style={{ color: 'white', fontSize: 12 }}>
-            Modal: {requirementsModalVisible ? 'VISIBLE' : 'HIDDEN'}
-          </Text>
-          <Text style={{ color: 'white', fontSize: 12 }}>
-            Activity: {selectedActivityForRequirements || 'NONE'}
-          </Text>
-          <Text style={{ color: 'white', fontSize: 12 }}>
-            Requires Reason: {activities[selectedActivityForRequirements]?.requiresReason ? 'YES' : 'NO'}
-          </Text>
-          <Text style={{ color: 'white', fontSize: 12 }}>
-            Requires Photo: {activities[selectedActivityForRequirements]?.requiresImage ? 'YES' : 'NO'}
-          </Text>
-          <Text style={{ color: 'white', fontSize: 12 }}>
-            Activity Type: {getActivityTypeMapping()[selectedActivityForRequirements] || 'NONE'}
-          </Text>
-          <Text style={{ color: 'white', fontSize: 12 }}>
-            Workday ID: {workdayId || 'NONE'}
-          </Text>
-        </View>
-      )}
     </SafeAreaView>
   );
 };
