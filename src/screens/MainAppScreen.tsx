@@ -989,7 +989,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
       
       // FORCE MODAL FOR TESTING - Remove this after fixing
-      if (activity === "Complex Task" || activity === "Test Activity with Requirements") {
+      if (activity === "Complex Task" || activity === "Test Activity with Requirements" || activity === "Tea blasting" || activity === "Quality Check") {
         if (__DEV__) {
           console.log(`🔍 [DEV] FORCING MODAL for ${activity} - TESTING`);
         }
