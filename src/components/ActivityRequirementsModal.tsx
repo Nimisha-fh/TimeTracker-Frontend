@@ -29,6 +29,7 @@ interface ActivityRequirementsModalProps {
   requiresReason: boolean;
   requiresPhoto: boolean;
   onComplete: (reason?: string, photoUri?: string) => void;
+  onAutoStartSuccess: (activityData: any, activityName: string) => void;
   onCancel: () => void;
   workdayId?: string;
   activityType?: string;
@@ -40,6 +41,7 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
   requiresReason,
   requiresPhoto,
   onComplete,
+  onAutoStartSuccess,
   onCancel,
   workdayId,
   activityType,
@@ -190,34 +192,51 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
       const responseData = await response.json();
       console.log('📤 /uploads/photo response data:', responseData);
       
-      if (responseData.success && responseData.data?.photo_url) {
-        const photoUrl = responseData.data.photo_url;
-        console.log('✅ Photo uploaded successfully:', photoUrl);
+      // Check for successful upload response
+      if (responseData.success) {
+        console.log("📤 Upload response:", responseData);
         
-        setUploadedPhotoUrl(photoUrl);
-        showToast('Photo uploaded successfully');
-        
-        // If auto-start was successful, call onComplete
-        if (responseData.data?.activity) {
+        // Check if auto-start was successful
+        if (responseData.data?.activity && responseData.data.activity.status === 'active') {
           const activity = responseData.data.activity;
-          console.log('⚡ Activity auto-started successfully:', activity.id);
+          const photoUrl = responseData.data.activity.photo_url || responseData.data.upload?.photo_url;
+          
+          console.log("✅ Activity auto-started:", responseData.data.activity);
           console.log('⚡ Activity details:', {
-            id: activity.id,
+            id: activity.activity_id || activity.id,
             type: activity.type,
-            start_ts: activity.start_ts
+            start_time: activity.start_time,
+            status: activity.status
           });
           
-          showToast('Photo uploaded & activity started');
+          setUploadedPhotoUrl(photoUrl);
+          
+          // Call the auto-start success handler to update state and start timer
+          onAutoStartSuccess(activity, activityName);
+          
+          // Close modal since activity is already started
+          setTimeout(() => {
+            handleCancel();
+          }, 1500); // Give time for success toast to show
+          
+        } else if (responseData.data?.upload) {
+          // Just photo upload, no auto-start
+          console.log("✅ Photo uploaded:", responseData.data.upload);
+          const photoUrl = responseData.data.upload.photo_url;
+          
+          setUploadedPhotoUrl(photoUrl);
+          showToast('✅ Photo uploaded successfully');
           onComplete(reason, photoUrl);
         } else {
-          // Just photo upload, no auto-start
-          console.log('📤 Photo uploaded, calling onComplete for manual activity start');
-          onComplete(reason, photoUrl);
+          // Success but unexpected response structure
+          console.log("✅ Upload successful but unexpected response structure:", responseData);
+          showToast('✅ Upload successful');
+          onComplete(reason);
         }
       } else {
-        console.error('❌ Upload failed:', responseData.error || responseData.message);
-        console.error('❌ Full upload response:', responseData);
-        showToast(`Upload failed: ${responseData.message || responseData.error || 'Unknown error'}`);
+        // Upload failed
+        console.error("❌ Upload failed:", responseData.message);
+        showToast(`❌ Upload failed: ${responseData.message || 'Unknown error'}`);
       }
     } catch (error) {
       console.error('❌ Error uploading photo:', error);

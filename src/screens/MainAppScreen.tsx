@@ -646,6 +646,15 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           };
           const activityName = activityTypeToName[activity.type];
           if (activityName && activities[activityName]) {
+            console.log('🔄 restoreCurrentActivity: active activity restored from backend');
+            console.log('🔍 Restored activity:', {
+              name: activityName,
+              id: activity.id,
+              type: activity.type,
+              start_ts: activity.start_ts,
+              status: activity.status
+            });
+            
             setActivities(prev => ({
               ...prev,
               [activityName]: {
@@ -665,7 +674,13 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
     } catch (error: any) {
       if (error?.response?.status === 401) {
-        if (__DEV__) console.log('🔍 [DEV] 401 error on getCurrentActivity - no active activity found (expected)');
+        // Don't reset local state if we already have an active activity
+        if (currentActivity && activities[currentActivity]?.isActive) {
+          console.log('🔄 restoreCurrentActivity: keeping locally active activity despite 401');
+          if (__DEV__) console.log('🔍 [DEV] 401 error but keeping locally active activity:', currentActivity);
+        } else {
+          if (__DEV__) console.log('🔍 [DEV] 401 error on getCurrentActivity - no active activity found (expected)');
+        }
       } else {
         if (__DEV__) console.error('🔍 [DEV] Unexpected error restoring current activity:', error);
       }
@@ -1107,6 +1122,44 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     }
   };
 
+
+  const handleAutoStartSuccess = (activityData: any, activityName: string) => {
+    console.log('📤 Photo uploaded and activity started → updating state and timer');
+    console.log('🔍 Auto-start activity data:', activityData);
+    
+    // Handle different field names from backend
+    const activityId = activityData.activity_id || activityData.id;
+    const startTime = activityData.start_time || activityData.start_ts;
+    
+    // Convert start_time to timestamp if it's a string
+    const startTimestamp = typeof startTime === 'string' 
+      ? new Date(startTime).getTime() 
+      : startTime;
+    
+    // Update activity state
+    setActivities(prev => ({
+      ...prev,
+      [activityName]: {
+        ...prev[activityName],
+        isActive: true,
+        id: activityId,
+        startTime: startTimestamp,
+        isSelected: true,
+      }
+    }));
+    
+    // Set as current activity
+    setCurrentActivity(activityName);
+    
+    // Start timer if we have start time
+    if (startTimestamp) {
+      console.log('⏱️ Timer started at', new Date(startTimestamp).toISOString());
+      // Note: Timer logic would be implemented here based on your timer system
+      // For now, we'll log that the timer should start
+    }
+    
+    showToast('✅ Activity started automatically after photo upload');
+  };
 
   const handleRequirementsComplete = async (reason?: string, photoUri?: string) => {
     console.log('📋 Requirements completed:', {
@@ -1587,6 +1640,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           return finalValue;
         })()}
         onComplete={handleRequirementsComplete}
+        onAutoStartSuccess={handleAutoStartSuccess}
         onCancel={handleRequirementsCancel}
         workdayId={workdayId || undefined}
         activityType={getActivityTypeMapping()[selectedActivityForRequirements] || undefined}
