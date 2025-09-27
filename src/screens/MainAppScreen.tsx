@@ -1141,12 +1141,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     const startTime = activityData.start_time || activityData.start_ts;
     
     // Get workday start time as reference
-    const workdayStartMs = workdayStartTime || (currentWorkday?.start_ts ? currentWorkday.start_ts * 1000 : null);
+    const workdayStartMs = workdayStartTime ? workdayStartTime * 1000 : (currentWorkday?.start_ts ? currentWorkday.start_ts * 1000 : null);
     console.log('🔍 Workday reference time:', {
       workdayStartTime,
       workdayStartMs,
       currentWorkdayStart: currentWorkday?.start_ts,
-      currentWorkdayStartMs: currentWorkday?.start_ts ? currentWorkday.start_ts * 1000 : null
+      currentWorkdayStartMs: currentWorkday?.start_ts ? currentWorkday.start_ts * 1000 : null,
+      workdayDate: workdayStartMs ? new Date(workdayStartMs).toISOString() : null,
+      workdayLocalDate: workdayStartMs ? new Date(workdayStartMs).toLocaleString() : null
     });
     
     // Convert start_time to timestamp if it's a string
@@ -1162,8 +1164,11 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         converted: startTimestamp,
         utc_iso: dateObj.toISOString(),
         local_iso: dateObj.toLocaleString(),
+        timezone_offset: dateObj.getTimezoneOffset(),
         current_time: Date.now(),
-        difference_ms: Date.now() - startTimestamp
+        current_date: new Date().toISOString(),
+        difference_ms: Date.now() - startTimestamp,
+        difference_hours: (Date.now() - startTimestamp) / (1000 * 60 * 60)
       });
       
       // Check if the timestamp seems reasonable (not in the future or too far in the past)
@@ -1175,6 +1180,18 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       const backendYear = dateObj.getFullYear();
       const currentYear = new Date().getFullYear();
       
+      // Check for timezone issues - if the difference is close to 2 hours, it might be a timezone problem
+      const timeDiffHours = timeDiff / (1000 * 60 * 60);
+      const isTimezoneIssue = Math.abs(timeDiffHours - 2) < 0.5; // Within 30 minutes of 2 hours
+      
+      console.log('🔍 Timestamp validation:', {
+        timeDiffMs: timeDiff,
+        timeDiffHours: timeDiffHours,
+        isTimezoneIssue: isTimezoneIssue,
+        backendYear: backendYear,
+        currentYear: currentYear
+      });
+      
       if (startTimestamp > now + 60000) { // More than 1 minute in the future
         console.warn('⚠️ Start time is in the future, using workday start time or current time instead');
         startTimestamp = workdayStartMs || now;
@@ -1184,6 +1201,34 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       } else if (Math.abs(backendYear - currentYear) > 1) { // Year is off by more than 1 year
         console.warn(`⚠️ Backend year (${backendYear}) differs significantly from current year (${currentYear}), using workday start time or current time instead`);
         startTimestamp = workdayStartMs || now;
+      } else if (isTimezoneIssue) {
+        // This looks like a timezone issue - the backend timestamp might be correct but in a different timezone
+        console.warn('⚠️ Detected potential timezone issue (2-hour difference)');
+        
+        // If we have a workday start time, use that as reference instead
+        if (workdayStartMs) {
+          const workdayTimeDiff = Math.abs(workdayStartMs - startTimestamp);
+          const workdayTimeDiffHours = workdayTimeDiff / (1000 * 60 * 60);
+          
+          console.log('🔍 Comparing with workday start time:', {
+            workdayStartMs,
+            activityStartMs: startTimestamp,
+            timeDiffMs: workdayTimeDiff,
+            timeDiffHours: workdayTimeDiffHours,
+            workdayDate: new Date(workdayStartMs).toISOString(),
+            activityDate: new Date(startTimestamp).toISOString()
+          });
+          
+          // If the activity start time is very close to workday start time (within 5 minutes), use workday start time
+          if (workdayTimeDiff < 5 * 60 * 1000) {
+            console.log('✅ Activity start time is very close to workday start time, using workday start time');
+            startTimestamp = workdayStartMs;
+          } else {
+            console.log('⚠️ Activity start time differs significantly from workday start time, keeping backend timestamp');
+          }
+        } else {
+          console.log('⚠️ No workday start time available for reference, keeping backend timestamp');
+        }
       }
       
     } else if (typeof startTime === 'number') {
