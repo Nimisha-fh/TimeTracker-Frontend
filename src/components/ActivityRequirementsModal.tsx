@@ -167,12 +167,22 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
         console.log('✅ Photo captured:', asset.uri);
+        console.log('🔍 [DEV] Photo details:', {
+          uri: asset.uri,
+          width: asset.width,
+          height: asset.height,
+          fileSize: asset.fileSize,
+          type: asset.type
+        });
         
         // Set the photo URI immediately for preview
         setPhotoUri(asset.uri);
+        console.log('🔍 [DEV] Photo URI set for preview');
         
         // Upload photo with auto-start
+        console.log('🔍 [DEV] Starting upload with auto-start...');
         await uploadPhotoWithAutoStart(asset.uri);
+        console.log('🔍 [DEV] Upload with auto-start completed');
       } else {
         console.log('🔍 [DEV] Camera capture was canceled');
       }
@@ -227,6 +237,10 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
       const { secureTokenStorage } = await import('@/utils/secureStorage');
       const token = await secureTokenStorage.getAccessToken();
       
+      console.log('🔍 [DEV] Making API call to upload photo...');
+      console.log('🔍 [DEV] API URL: http://192.168.178.157:8000/uploads/photo');
+      console.log('🔍 [DEV] Token available:', !!token);
+      
       // Call API
       const response = await fetch('http://192.168.178.157:8000/uploads/photo', {
         method: 'POST',
@@ -235,6 +249,9 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         },
         body: formData
       });
+      
+      console.log('🔍 [DEV] API response status:', response.status);
+      console.log('🔍 [DEV] API response ok:', response.ok);
       
       const responseData = await response.json();
       
@@ -254,7 +271,12 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         showToast('Photo uploaded & activity started');
         
         // Call onComplete with the activity data
+        console.log('🔍 [DEV] Calling onComplete with:', {
+          reason: reason,
+          photoUrl: responseData.data.photo_url
+        });
         onComplete(reason, responseData.data.photo_url);
+        console.log('🔍 [DEV] onComplete called successfully');
       } else {
         console.error('❌ Upload failed:', responseData.error || responseData.message);
         console.error('❌ Full response:', responseData);
