@@ -1140,22 +1140,76 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     const activityId = activityData.activity_id || activityData.id;
     const startTime = activityData.start_time || activityData.start_ts;
     
+    // Get workday start time as reference
+    const workdayStartMs = workdayStartTime || (currentWorkday?.start_ts ? currentWorkday.start_ts * 1000 : null);
+    console.log('🔍 Workday reference time:', {
+      workdayStartTime,
+      workdayStartMs,
+      currentWorkdayStart: currentWorkday?.start_ts,
+      currentWorkdayStartMs: currentWorkday?.start_ts ? currentWorkday.start_ts * 1000 : null
+    });
+    
     // Convert start_time to timestamp if it's a string
     let startTimestamp;
     if (typeof startTime === 'string') {
-      startTimestamp = new Date(startTime).getTime();
+      // Parse the ISO string and convert to timestamp
+      const dateObj = new Date(startTime);
+      startTimestamp = dateObj.getTime();
+      
       console.log('🔍 Converting start_time string to timestamp:', {
         original: startTime,
+        parsed_date: dateObj,
         converted: startTimestamp,
-        date: new Date(startTimestamp).toISOString()
+        utc_iso: dateObj.toISOString(),
+        local_iso: dateObj.toLocaleString(),
+        current_time: Date.now(),
+        difference_ms: Date.now() - startTimestamp
       });
+      
+      // Check if the timestamp seems reasonable (not in the future or too far in the past)
+      const now = Date.now();
+      const timeDiff = Math.abs(now - startTimestamp);
+      const maxDiff = 24 * 60 * 60 * 1000; // 24 hours
+      
+      // Check if the year is clearly wrong (like 2025 when we're in 2024)
+      const backendYear = dateObj.getFullYear();
+      const currentYear = new Date().getFullYear();
+      
+      if (startTimestamp > now + 60000) { // More than 1 minute in the future
+        console.warn('⚠️ Start time is in the future, using workday start time or current time instead');
+        startTimestamp = workdayStartMs || now;
+      } else if (timeDiff > maxDiff) { // More than 24 hours difference
+        console.warn('⚠️ Start time is too far from current time, using workday start time or current time instead');
+        startTimestamp = workdayStartMs || now;
+      } else if (Math.abs(backendYear - currentYear) > 1) { // Year is off by more than 1 year
+        console.warn(`⚠️ Backend year (${backendYear}) differs significantly from current year (${currentYear}), using workday start time or current time instead`);
+        startTimestamp = workdayStartMs || now;
+      }
+      
     } else if (typeof startTime === 'number') {
       startTimestamp = startTime;
-      console.log('🔍 Using numeric start_time:', startTimestamp);
+      console.log('🔍 Using numeric start_time:', {
+        value: startTimestamp,
+        current_time: Date.now(),
+        difference_ms: Date.now() - startTimestamp
+      });
+      
+      // Validate numeric timestamp too
+      const now = Date.now();
+      const timeDiff = Math.abs(now - startTimestamp);
+      const maxDiff = 24 * 60 * 60 * 1000; // 24 hours
+      
+      if (startTimestamp > now + 60000 || timeDiff > maxDiff) {
+        console.warn('⚠️ Numeric start time seems wrong, using workday start time or current time instead');
+        startTimestamp = workdayStartMs || now;
+      }
     } else {
-      // Fallback to current time if no valid start time
-      startTimestamp = Date.now();
-      console.log('🔍 No valid start_time, using current time:', startTimestamp);
+      // Fallback to workday start time or current time if no valid start time
+      startTimestamp = workdayStartMs || Date.now();
+      console.log('🔍 No valid start_time, using workday start time or current time:', {
+        value: startTimestamp,
+        usingWorkday: !!workdayStartMs
+      });
     }
     
     console.log('🔍 Final startTimestamp for activity timer:', {
