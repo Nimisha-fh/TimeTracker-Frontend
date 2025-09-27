@@ -1139,7 +1139,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 
     // Add a small delay to ensure modal closes before starting activity
     setTimeout(async () => {
-      console.log('📋 Starting activity with requirements...');
+      console.log('🚀 Starting activity with requirements...');
       
       try {
         await startActivityWithRequirements(selectedActivityForRequirements, reason, photoUri);
@@ -1255,13 +1255,17 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
 
       // Try to start activity via API first
-      console.log('🚀 Making API call to start activity:', {
-        workdayId,
-        activityType,
-        startTime,
-        finalReason,
-        finalPhotoUrl
-      });
+      const requestPayload = {
+        workday_id: workdayId,
+        activity_type: activityType,
+        start_ts: startTime,
+        tz: "Europe/Berlin",
+        ...(finalReason && { reason: finalReason }),
+        ...(finalPhotoUrl && { photo_url: finalPhotoUrl })
+      };
+      
+      console.log('🔍 /activities/start request payload:', requestPayload);
+      console.log('🚀 Calling /activities/start API...');
       
       let response;
       try {
@@ -1272,9 +1276,9 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           finalReason,
           finalPhotoUrl
         );
-        console.log('🚀 API response received:', response);
+        console.log('🚀 /activities/start response received:', response);
       } catch (apiError) {
-        console.log('⚠️ API call failed, starting activity locally:', apiError);
+        console.log('⚠️ /activities/start API call failed, starting activity locally:', apiError);
         // If API fails, start locally
         response = { success: false, error: "API unavailable" };
       }
@@ -1308,7 +1312,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         
         console.log('✅ Activity state updated successfully');
       } else {
-        console.error('❌ Failed to start activity via API:', response);
+        console.error('❌ Activity start failed:', response);
+        console.error('❌ Full activity start response:', response);
         console.log('⚠️ Starting activity locally as fallback');
         
         // Fallback: Start activity locally when backend is not ready
