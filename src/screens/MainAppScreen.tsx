@@ -990,43 +990,17 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       
       // FORCE MODAL FOR TESTING - Remove this after fixing
       if (activity === "Complex Task" || activity === "Test Activity with Requirements" || activity === "Tea blasting" || activity === "Quality Check") {
-        if (__DEV__) {
-          console.log(`🔍 [DEV] FORCING MODAL for ${activity} - TESTING`);
-        }
         setSelectedActivityForRequirements(activity);
         setRequirementsModalVisible(true);
         return;
       }
       
       if (needsReason || needsPhoto) {
-        if (__DEV__) {
-          console.log(`🔍 [DEV] Activity ${activity} requires input:`, {
-            requiresReason: needsReason,
-            requiresImage: needsPhoto,
-            activityName: activity,
-            targetActivityState: targetActivityState
-          });
-          console.log(`🔍 [DEV] Showing requirements modal for ${activity} - FUNCTION SHOULD RETURN HERE`);
-        }
         setSelectedActivityForRequirements(activity);
         setRequirementsModalVisible(true);
-        if (__DEV__) {
-          console.log(`🔍 [DEV] Requirements modal set to visible, returning from handleActivityPress`);
-          console.log(`🔍 [DEV] Modal state after setting:`, {
-            selectedActivityForRequirements: activity,
-            requirementsModalVisible: true,
-            activityType: getActivityTypeMapping()[activity]
-          });
-        }
         return;
       }
 
-      if (__DEV__) {
-        console.log(`🔍 [DEV] ===== STARTING REGULAR ACTIVITY LOGIC =====`);
-        console.log(`🔍 [DEV] This should NOT happen for activities with requirements!`);
-        console.log(`🔍 [DEV] Activity: ${activity}, requiresReason: ${needsReason}, requiresImage: ${needsPhoto}`);
-        console.log(`🔍 [DEV] If you see this log, the modal should have opened instead!`);
-      }
 
           setIsLoading(true);
       try {

@@ -129,27 +129,14 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
 
   const handleCameraCapture = async () => {
     try {
-      console.log('🔍 [DEV] ===== CAMERA CAPTURE STARTED =====');
-      console.log('🔍 [DEV] Modal state before camera:', {
-        visible,
-        activityName,
-        reason,
-        isLoading,
-        isUploading,
-        workdayId,
-        activityType
-      });
-      
       // Request camera permissions
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
-      console.log('🔍 [DEV] Camera permission status:', status);
       
       if (status !== 'granted') {
         Alert.alert('Permission Required', 'Camera permission is required to capture photos. Please enable camera access in your device settings.');
         return;
       }
 
-      console.log('🔍 [DEV] Launching camera...');
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: false,
@@ -158,33 +145,15 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         exif: false,
       });
 
-      console.log('🔍 [DEV] Camera result:', {
-        canceled: result.canceled,
-        hasAssets: result.assets && result.assets.length > 0,
-        assetUri: result.assets?.[0]?.uri
-      });
-
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
         console.log('✅ Photo captured:', asset.uri);
-        console.log('🔍 [DEV] Photo details:', {
-          uri: asset.uri,
-          width: asset.width,
-          height: asset.height,
-          fileSize: asset.fileSize,
-          type: asset.type
-        });
         
         // Set the photo URI immediately for preview
         setPhotoUri(asset.uri);
-        console.log('🔍 [DEV] Photo URI set for preview');
         
         // Upload photo with auto-start
-        console.log('🔍 [DEV] Starting upload with auto-start...');
         await uploadPhotoWithAutoStart(asset.uri);
-        console.log('🔍 [DEV] Upload with auto-start completed');
-      } else {
-        console.log('🔍 [DEV] Camera capture was canceled');
       }
     } catch (error) {
       console.error('❌ Error capturing photo:', error);
@@ -220,26 +189,9 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         formData.append('reason', reason);
       }
       
-      console.log('🔍 [DEV] FormData contents:', {
-        workday_id: workdayId,
-        activity_type: activityType,
-        context: 'activity_requirement',
-        auto_start: 'true',
-        reason: reason || 'not provided',
-        file: {
-          uri: photoUri,
-          name: `photo_${Date.now()}.jpg`,
-          type: 'image/jpeg'
-        }
-      });
-      
       // Get auth token
       const { secureTokenStorage } = await import('@/utils/secureStorage');
       const token = await secureTokenStorage.getAccessToken();
-      
-      console.log('🔍 [DEV] Making API call to upload photo...');
-      console.log('🔍 [DEV] API URL: http://192.168.178.157:8000/uploads/photo');
-      console.log('🔍 [DEV] Token available:', !!token);
       
       // Call API
       const response = await fetch('http://192.168.178.157:8000/uploads/photo', {
@@ -250,17 +202,7 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         body: formData
       });
       
-      console.log('🔍 [DEV] API response status:', response.status);
-      console.log('🔍 [DEV] API response ok:', response.ok);
-      
       const responseData = await response.json();
-      
-      console.log('🔍 [DEV] Upload response:', {
-        success: responseData.success,
-        data: responseData.data,
-        error: responseData.error,
-        message: responseData.message
-      });
       
       if (responseData.success && responseData.data?.activity) {
         const activity = responseData.data.activity;
@@ -271,15 +213,9 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         showToast('Photo uploaded & activity started');
         
         // Call onComplete with the activity data
-        console.log('🔍 [DEV] Calling onComplete with:', {
-          reason: reason,
-          photoUrl: responseData.data.photo_url
-        });
         onComplete(reason, responseData.data.photo_url);
-        console.log('🔍 [DEV] onComplete called successfully');
       } else {
         console.error('❌ Upload failed:', responseData.error || responseData.message);
-        console.error('❌ Full response:', responseData);
         showToast(`Upload failed: ${responseData.message || responseData.error || 'Unknown error'}`);
       }
     } catch (error) {
@@ -292,29 +228,12 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
 
   const handleImagePicker = async () => {
     try {
-      console.log('🔍 [DEV] ===== GALLERY SELECTION STARTED =====');
-      console.log('🔍 [DEV] Modal state before gallery:', {
-        visible,
-        activityName,
-        reason,
-        isLoading,
-        isUploading,
-        workdayId,
-        activityType
-      });
-      
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: false,
         quality: 0.7,
         base64: false,
         exif: false,
-      });
-
-      console.log('🔍 [DEV] Gallery result:', {
-        canceled: result.canceled,
-        hasAssets: result.assets && result.assets.length > 0,
-        assetUri: result.assets?.[0]?.uri
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -326,8 +245,6 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         
         // Upload photo with auto-start
         await uploadPhotoWithAutoStart(asset.uri);
-      } else {
-        console.log('🔍 [DEV] Image picker was canceled');
       }
     } catch (error) {
       console.error('❌ Error picking image:', error);
@@ -336,55 +253,27 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
   };
 
   const handleSubmit = () => {
-    console.log('🔍 [DEV] Modal handleSubmit called:', {
-      requiresReason,
-      reason: reason.trim(),
-      requiresPhoto,
-      uploadedPhotoUrl,
-      photoUri,
-      isUploading,
-      isLoading
-    });
-
     if (requiresReason && !reason.trim()) {
-      console.log('🔍 [DEV] Reason validation failed - no reason provided');
       Alert.alert('Required Field', 'Please enter a reason for this activity.');
       return;
     }
 
     if (requiresPhoto && !photoUri) {
-      console.log('🔍 [DEV] Photo validation failed - no photo URI');
       Alert.alert('Required Field', 'Please capture or select a photo for this activity.');
       return;
     }
 
     if (isUploading) {
-      console.log('🔍 [DEV] Upload still in progress, cannot submit');
       Alert.alert('Please Wait', 'Photo is still uploading. Please wait...');
       return;
     }
 
     const finalPhotoUri = uploadedPhotoUrl || photoUri;
-    console.log('🔍 [DEV] All validations passed, calling onComplete with:', {
-      reason: reason.trim() || undefined,
-      photoUri: finalPhotoUri || undefined
-    });
-
-    console.log('🔍 [DEV] Photo storage status:', {
-      hasPhotoUri: !!photoUri,
-      hasUploadedPhotoUrl: !!uploadedPhotoUrl,
-      finalPhotoUri: finalPhotoUri,
-      photoStored: !!uploadedPhotoUrl ? 'YES (in database)' : 'NO (local only)'
-    });
-
-    console.log('🔍 [DEV] ===== CALLING onComplete FUNCTION =====');
-    console.log('🔍 [DEV] onComplete function exists:', typeof onComplete === 'function');
     
     setIsLoading(true);
     
     try {
       onComplete(reason.trim() || undefined, finalPhotoUri || undefined);
-      console.log('🔍 [DEV] onComplete called successfully');
     } catch (error) {
       console.error('🔍 [DEV] Error calling onComplete:', error);
     } finally {
