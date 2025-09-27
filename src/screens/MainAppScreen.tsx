@@ -569,8 +569,12 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       clearInterval(activityTimerRef.current);
       activityTimerRef.current = null;
     }
+    
     const hasActiveActivity = Object.values(activities).some(activity => activity && activity.isActive);
+    console.log('🔍 Activity timer useEffect - hasActiveActivity:', hasActiveActivity);
+    
     if (hasActiveActivity) {
+      console.log('⏱️ Starting activity timer for active activities');
       activityTimerRef.current = setInterval(() => {
         const now = Date.now();
         setActivities(prev => {
@@ -581,6 +585,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             if (activity && activity.isActive && activity.startTime !== null && Number.isFinite(activity.startTime)) {
               const elapsed = Math.floor((now - activity.startTime) / 1000);
               if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed !== activity.time) {
+                console.log(`⏱️ Updating timer for ${activityName}: ${elapsed}s`);
                 updated[activityName] = { ...activity, time: elapsed };
                 hasChanges = true;
               }
@@ -589,9 +594,13 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           return hasChanges ? updated : prev;
         });
       }, 1000);
+    } else {
+      console.log('⏱️ No active activities, timer not started');
     }
+    
     return () => {
       if (activityTimerRef.current) {
+        console.log('⏱️ Cleaning up activity timer');
         clearInterval(activityTimerRef.current);
         activityTimerRef.current = null;
       }
@@ -1132,32 +1141,57 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     const startTime = activityData.start_time || activityData.start_ts;
     
     // Convert start_time to timestamp if it's a string
-    const startTimestamp = typeof startTime === 'string' 
-      ? new Date(startTime).getTime() 
-      : startTime;
+    let startTimestamp;
+    if (typeof startTime === 'string') {
+      startTimestamp = new Date(startTime).getTime();
+      console.log('🔍 Converting start_time string to timestamp:', {
+        original: startTime,
+        converted: startTimestamp,
+        date: new Date(startTimestamp).toISOString()
+      });
+    } else if (typeof startTime === 'number') {
+      startTimestamp = startTime;
+      console.log('🔍 Using numeric start_time:', startTimestamp);
+    } else {
+      // Fallback to current time if no valid start time
+      startTimestamp = Date.now();
+      console.log('🔍 No valid start_time, using current time:', startTimestamp);
+    }
+    
+    console.log('🔍 Final startTimestamp for activity timer:', {
+      value: startTimestamp,
+      isValid: Number.isFinite(startTimestamp),
+      date: new Date(startTimestamp).toISOString()
+    });
     
     // Update activity state
-    setActivities(prev => ({
-      ...prev,
-      [activityName]: {
-        ...prev[activityName],
-        isActive: true,
-        id: activityId,
-        startTime: startTimestamp,
-        isSelected: true,
-      }
-    }));
+    setActivities(prev => {
+      const updated = {
+        ...prev,
+        [activityName]: {
+          ...prev[activityName],
+          isActive: true,
+          id: activityId,
+          startTime: startTimestamp,
+          isSelected: true,
+          time: 0, // Initialize timer to 0
+        }
+      };
+      
+      console.log('🔍 Updated activity state:', {
+        activityName,
+        isActive: updated[activityName].isActive,
+        startTime: updated[activityName].startTime,
+        time: updated[activityName].time
+      });
+      
+      return updated;
+    });
     
     // Set as current activity
     setCurrentActivity(activityName);
     
-    // Start timer if we have start time
-    if (startTimestamp) {
-      console.log('⏱️ Timer started at', new Date(startTimestamp).toISOString());
-      // Note: Timer logic would be implemented here based on your timer system
-      // For now, we'll log that the timer should start
-    }
-    
+    console.log('⏱️ Activity timer should start automatically via useEffect');
     showToast('✅ Activity started automatically after photo upload');
   };
 
