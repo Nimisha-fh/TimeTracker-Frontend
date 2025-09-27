@@ -1545,16 +1545,62 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 
 
       {/* Activity Requirements Modal */}
+      {requirementsModalVisible && (() => {
+        console.log('🔍 [MAIN SCREEN] About to render modal for:', {
+          activityName: selectedActivityForRequirements,
+          activityData: activities[selectedActivityForRequirements],
+          requiresReason: activities[selectedActivityForRequirements]?.requiresReason,
+          requiresImage: activities[selectedActivityForRequirements]?.requiresImage,
+          fallbackReason: selectedActivityForRequirements?.toLowerCase().includes('test'),
+          finalRequiresReason: activities[selectedActivityForRequirements]?.requiresReason || 
+            (selectedActivityForRequirements?.toLowerCase().includes('test') ? true : false),
+          finalRequiresPhoto: activities[selectedActivityForRequirements]?.requiresImage || 
+            (selectedActivityForRequirements?.toLowerCase().includes('test') ? true : false)
+        });
+        return null;
+      })()}
       <ActivityRequirementsModal
         visible={requirementsModalVisible}
         activityName={selectedActivityForRequirements}
-        requiresReason={activities[selectedActivityForRequirements]?.requiresReason || false}
-        requiresPhoto={activities[selectedActivityForRequirements]?.requiresImage || false}
+        requiresReason={(() => {
+          const activityRequiresReason = activities[selectedActivityForRequirements]?.requiresReason;
+          const isTestActivity = selectedActivityForRequirements?.toLowerCase().includes('test');
+          const finalValue = activityRequiresReason || isTestActivity;
+          console.log('🔍 [REQUIRES REASON] Calculation:', {
+            activityName: selectedActivityForRequirements,
+            activityRequiresReason,
+            isTestActivity,
+            finalValue
+          });
+          return finalValue;
+        })()}
+        requiresPhoto={(() => {
+          const activityRequiresImage = activities[selectedActivityForRequirements]?.requiresImage;
+          const isTestActivity = selectedActivityForRequirements?.toLowerCase().includes('test');
+          const finalValue = activityRequiresImage || isTestActivity;
+          console.log('🔍 [REQUIRES PHOTO] Calculation:', {
+            activityName: selectedActivityForRequirements,
+            activityRequiresImage,
+            isTestActivity,
+            finalValue
+          });
+          return finalValue;
+        })()}
         onComplete={handleRequirementsComplete}
         onCancel={handleRequirementsCancel}
         workdayId={workdayId || undefined}
         activityType={getActivityTypeMapping()[selectedActivityForRequirements] || undefined}
       />
+      {/* Debug: Log activity data when modal opens */}
+      {requirementsModalVisible && __DEV__ && (() => {
+        const activity = activities[selectedActivityForRequirements];
+        console.log('🔍 [DEBUG] Modal opening for activity:', selectedActivityForRequirements);
+        console.log('🔍 [DEBUG] Activity data:', activity);
+        console.log('🔍 [DEBUG] requiresReason:', activity?.requiresReason);
+        console.log('🔍 [DEBUG] requiresImage:', activity?.requiresImage);
+        console.log('🔍 [DEBUG] All activities:', Object.keys(activities));
+        return null;
+      })()}
       
     </SafeAreaView>
   );

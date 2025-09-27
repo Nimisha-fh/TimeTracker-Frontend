@@ -44,6 +44,15 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
   workdayId,
   activityType,
 }) => {
+  // Direct logging of props when component receives them
+  console.log('🔍 [MODAL PROPS] ActivityRequirementsModal received props:', {
+    visible,
+    activityName,
+    requiresReason,
+    requiresPhoto,
+    workdayId,
+    activityType
+  });
   const [reason, setReason] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string | null>(null);
@@ -315,10 +324,34 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         hasReason: !!reason,
         hasPhoto: !!photoUri,
         isUploading,
-        isLoading
+        isLoading,
+        workdayId,
+        activityType
+      });
+      console.log(`🔍 [DEV] Modal props:`, {
+        visible,
+        activityName,
+        requiresReason,
+        requiresPhoto,
+        workdayId,
+        activityType
       });
     }
-  }, [visible, activityName, requiresReason, requiresPhoto, reason, photoUri, isUploading, isLoading]);
+  }, [visible, activityName, requiresReason, requiresPhoto, reason, photoUri, isUploading, isLoading, workdayId, activityType]);
+
+  // Debug render conditions
+  console.log('🔍 [MODAL RENDER] ActivityRequirementsModal render called with:', {
+    visible,
+    activityName,
+    requiresReason,
+    requiresPhoto
+  });
+  
+  if (visible && __DEV__) {
+    console.log(`🔍 [DEV] Modal render - requiresReason: ${requiresReason}, requiresPhoto: ${requiresPhoto}`);
+    console.log(`🔍 [DEV] Modal render - will show reason field: ${requiresReason}`);
+    console.log(`🔍 [DEV] Modal render - will show photo section: ${requiresPhoto}`);
+  }
 
   return (
     <Modal
@@ -337,91 +370,95 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
           </View>
 
           <View style={styles.content}>
+            {/* Activity Description */}
+            <View style={styles.activityInfoSection}>
+              <Text style={styles.activityNameText}>{activityName}</Text>
+              <Text style={styles.activityDescriptionText}>
+                {requiresReason && requiresPhoto 
+                  ? "Please provide a reason and photo to start this activity"
+                  : requiresReason 
+                  ? "Please provide a reason to start this activity"
+                  : "Please take a photo to start this activity"
+                }
+              </Text>
+            </View>
 
-            
+            {/* Debug Info */}
+            {__DEV__ && (
+              <View style={styles.debugContainer}>
+                <Text style={styles.debugText}>
+                  DEBUG: requiresReason={requiresReason ? 'true' : 'false'}, requiresPhoto={requiresPhoto ? 'true' : 'false'}
+                </Text>
+              </View>
+            )}
+
+            {/* Reason Input Section */}
             {requiresReason && (
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Reason Required</Text>
-                <Text style={styles.sectionSubtitle}>Please provide a reason for this activity</Text>
+              <View style={styles.inputContainer}>
+                <Text style={styles.inputLabel}>Reason *</Text>
                 <TextInput
-                  style={styles.reasonInput}
-                  placeholder="Enter reason for this activity..."
+                  style={styles.textInput}
+                  placeholder="Brief reason for this activity..."
                   placeholderTextColor={MEDIUM_GRAY}
                   value={reason}
                   onChangeText={setReason}
-                  multiline
-                  numberOfLines={3}
-                  autoFocus={requiresReason && !requiresPhoto}
+                  autoFocus={true}
+                  returnKeyType="done"
                 />
               </View>
             )}
 
+            {/* Photo Section */}
             {requiresPhoto && (
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Photo Required</Text>
-                <Text style={styles.sectionSubtitle}>Please capture or select a photo</Text>
+              <View style={styles.inputContainer}>
+                <Text style={styles.inputLabel}>Photo *</Text>
                 
-                <View style={styles.photoButtonsContainer}>
-                  <TouchableOpacity
-                    style={[styles.photoButton, (isLoading || isUploading) && styles.disabledButton]}
-                    onPress={() => {
-                      console.log('🔍 [DEV] Camera button pressed');
-                      handleCameraCapture();
-                    }}
-                    disabled={isLoading || isUploading}
-                  >
-                    <Icon name="camera" type="ionicon" color={WHITE} size={moderateScale(20)} />
-                    <Text style={styles.photoButtonText}>
-                      {isUploading ? 'Uploading...' : 'Capture Photo'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.photoButton, (isLoading || isUploading) && styles.disabledButton]}
-                    onPress={() => {
-                      console.log('🔍 [DEV] Gallery button pressed');
-                      handleImagePicker();
-                    }}
-                    disabled={isLoading || isUploading}
-                  >
-                    <Icon name="image" type="ionicon" color={WHITE} size={moderateScale(20)} />
-                    <Text style={styles.photoButtonText}>
-                      {isUploading ? 'Uploading...' : 'Select Photo'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-
-                {photoUri && (
-                  <View style={styles.photoPreviewContainer}>
-                    <Image source={{ uri: photoUri }} style={styles.photoPreview} />
-                    {isUploading && (
-                      <View style={styles.uploadingOverlay}>
-                        <Text style={styles.uploadingText}>Uploading...</Text>
-                      </View>
-                    )}
-                    {uploadedPhotoUrl && !isUploading && (
-                      <View style={styles.uploadSuccessOverlay}>
-                        <Icon name="checkmark-circle" type="ionicon" color="#4CAF50" size={moderateScale(20)} />
-                        <Text style={styles.uploadSuccessText}>Stored in DB</Text>
-                      </View>
-                    )}
-                    {photoUri && !uploadedPhotoUrl && !isUploading && (
-                      <View style={styles.localPhotoOverlay}>
-                        <Icon name="image" type="ionicon" color="#FF9800" size={moderateScale(20)} />
-                        <Text style={styles.localPhotoText}>Local Only</Text>
-                      </View>
-                    )}
+                {!photoUri ? (
+                  <View style={styles.photoButtonsRow}>
                     <TouchableOpacity
-                      style={styles.removePhotoButton}
+                      style={styles.photoButton}
                       onPress={() => {
-                        setPhotoUri(null);
-                        setUploadedPhotoUrl(null);
+                        console.log('🔍 [DEV] Camera button pressed - starting camera capture');
+                        console.log('🔍 [DEV] Button state:', { isLoading, isUploading, disabled: isLoading || isUploading });
+                        handleCameraCapture();
                       }}
-                      disabled={isUploading}
+                      disabled={isLoading || isUploading}
                     >
-                      <Icon name="close-circle" type="ionicon" color="#F44336" size={moderateScale(20)} />
+                      <Icon name="camera" type="ionicon" color={WHITE} size={moderateScale(18)} />
+                      <Text style={styles.photoButtonText}>Take Photo</Text>
                     </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.photoButton}
+                      onPress={() => {
+                        console.log('🔍 [DEV] Gallery button pressed - starting image picker');
+                        console.log('🔍 [DEV] Button state:', { isLoading, isUploading, disabled: isLoading || isUploading });
+                        handleImagePicker();
+                      }}
+                      disabled={isLoading || isUploading}
+                    >
+                      <Icon name="images" type="ionicon" color={WHITE} size={moderateScale(18)} />
+                      <Text style={styles.photoButtonText}>Gallery</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View style={styles.photoPreviewRow}>
+                    <Image source={{ uri: photoUri }} style={styles.photoThumbnail} />
+                    <View style={styles.photoInfo}>
+                      <Text style={styles.photoStatus}>
+                        {isUploading ? 'Uploading...' : uploadedPhotoUrl ? '✓ Ready' : '📷 Selected'}
+                      </Text>
+                      <TouchableOpacity
+                        style={styles.changeButton}
+                        onPress={() => {
+                          setPhotoUri(null);
+                          setUploadedPhotoUrl(null);
+                        }}
+                        disabled={isUploading}
+                      >
+                        <Text style={styles.changeButtonText}>Change</Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 )}
               </View>
@@ -501,59 +538,171 @@ const styles = StyleSheet.create({
     paddingHorizontal: horizontalScale(20),
     paddingVertical: verticalScale(20),
   },
-  section: {
+  // Activity Info Section
+  activityInfoSection: {
+    backgroundColor: '#F8F9FA',
+    padding: horizontalScale(16),
+    borderRadius: moderateScale(8),
     marginBottom: verticalScale(20),
+    borderLeftWidth: 4,
+    borderLeftColor: PRIMARY_ORANGE,
   },
-  sectionTitle: {
-    fontSize: moderateScale(16),
+  activityNameText: {
+    fontSize: moderateScale(18),
     fontWeight: 'bold',
     color: DARK_GRAY,
-    marginBottom: verticalScale(5),
+    marginBottom: verticalScale(4),
   },
-  sectionSubtitle: {
+  activityDescriptionText: {
     fontSize: moderateScale(14),
     color: MEDIUM_GRAY,
-    marginBottom: verticalScale(15),
+    lineHeight: moderateScale(20),
   },
-  reasonInput: {
+  // Simple Input Container
+  inputContainer: {
+    marginBottom: verticalScale(16),
+    paddingHorizontal: horizontalScale(4),
+  },
+  inputLabel: {
+    fontSize: moderateScale(14),
+    fontWeight: '600',
+    color: DARK_GRAY,
+    marginBottom: verticalScale(8),
+  },
+  textInput: {
     borderWidth: 1,
     borderColor: LIGHT_GRAY,
-    borderRadius: moderateScale(8),
+    borderRadius: moderateScale(6),
     paddingHorizontal: horizontalScale(12),
     paddingVertical: verticalScale(10),
+    fontSize: moderateScale(14),
+    color: DARK_GRAY,
+    backgroundColor: WHITE,
+  },
+  // Photo Buttons Row
+  photoButtonsRow: {
+    flexDirection: 'row',
+    gap: horizontalScale(12),
+  },
+  photoButton: {
+    flex: 1,
+    backgroundColor: PRIMARY_ORANGE,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: verticalScale(12),
+    borderRadius: moderateScale(6),
+  },
+  photoButtonText: {
+    color: WHITE,
+    fontSize: moderateScale(14),
+    fontWeight: '500',
+    marginLeft: horizontalScale(6),
+  },
+  // Photo Preview Row
+  photoPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8F9FA',
+    padding: horizontalScale(12),
+    borderRadius: moderateScale(6),
+    borderWidth: 1,
+    borderColor: '#E9ECEF',
+  },
+  photoThumbnail: {
+    width: horizontalScale(60),
+    height: verticalScale(45),
+    borderRadius: moderateScale(4),
+    resizeMode: 'cover',
+  },
+  photoInfo: {
+    flex: 1,
+    marginLeft: horizontalScale(12),
+    justifyContent: 'space-between',
+  },
+  photoStatus: {
+    fontSize: moderateScale(14),
+    color: DARK_GRAY,
+    marginBottom: verticalScale(4),
+  },
+  changeButton: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: horizontalScale(8),
+    paddingVertical: verticalScale(4),
+    backgroundColor: '#E3F2FD',
+    borderRadius: moderateScale(4),
+  },
+  changeButtonText: {
+    color: '#1976D2',
+    fontSize: moderateScale(12),
+    fontWeight: '500',
+  },
+  // Legacy styles (keeping for compatibility)
+  inputSection: {
+    marginBottom: verticalScale(24),
+    backgroundColor: WHITE,
+    borderRadius: moderateScale(8),
+    borderWidth: 1,
+    borderColor: '#E9ECEF',
+    overflow: 'hidden',
+  },
+  inputHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: horizontalScale(16),
+    paddingVertical: verticalScale(12),
+    backgroundColor: '#F8F9FA',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E9ECEF',
+  },
+  inputSectionTitle: {
+    fontSize: moderateScale(16),
+    fontWeight: '600',
+    color: DARK_GRAY,
+    marginLeft: horizontalScale(8),
+    flex: 1,
+  },
+  requiredBadge: {
+    backgroundColor: '#DC3545',
+    color: WHITE,
+    fontSize: moderateScale(10),
+    fontWeight: 'bold',
+    paddingHorizontal: horizontalScale(8),
+    paddingVertical: verticalScale(2),
+    borderRadius: moderateScale(10),
+    overflow: 'hidden',
+  },
+  // Reason Input Styles
+  reasonInput: {
+    borderWidth: 0,
+    paddingHorizontal: horizontalScale(16),
+    paddingVertical: verticalScale(12),
     fontSize: moderateScale(14),
     color: DARK_GRAY,
     textAlignVertical: 'top',
     minHeight: verticalScale(80),
   },
+  // Photo Section Styles (Legacy - keeping for compatibility)
+  photoSelectionContainer: {
+    padding: horizontalScale(16),
+  },
   photoButtonsContainer: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginBottom: verticalScale(15),
+    justifyContent: 'space-between',
+    gap: horizontalScale(12),
   },
-  photoButton: {
-    backgroundColor: PRIMARY_ORANGE,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: horizontalScale(15),
-    paddingVertical: verticalScale(10),
-    borderRadius: moderateScale(8),
-    flex: 0.45,
-    justifyContent: 'center',
-  },
-  photoButtonText: {
-    color: WHITE,
-    fontSize: moderateScale(12),
-    fontWeight: 'bold',
-    marginLeft: horizontalScale(5),
+  // Photo Preview Styles
+  photoPreviewSection: {
+    padding: horizontalScale(16),
   },
   photoPreviewContainer: {
     position: 'relative',
     alignItems: 'center',
+    marginBottom: verticalScale(12),
   },
   photoPreview: {
-    width: horizontalScale(200),
-    height: verticalScale(150),
+    width: '100%',
+    height: verticalScale(180),
     borderRadius: moderateScale(8),
     resizeMode: 'cover',
   },
@@ -607,12 +756,43 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginLeft: horizontalScale(4),
   },
+  // Photo Action Buttons
+  photoActionsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   removePhotoButton: {
-    position: 'absolute',
-    top: verticalScale(5),
-    right: horizontalScale(5),
-    backgroundColor: WHITE,
-    borderRadius: moderateScale(10),
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: horizontalScale(12),
+    paddingVertical: verticalScale(8),
+    backgroundColor: '#FFF5F5',
+    borderRadius: moderateScale(6),
+    borderWidth: 1,
+    borderColor: '#FED7D7',
+  },
+  removePhotoText: {
+    color: '#E53E3E',
+    fontSize: moderateScale(12),
+    fontWeight: '500',
+    marginLeft: horizontalScale(4),
+  },
+  retakePhotoButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: horizontalScale(12),
+    paddingVertical: verticalScale(8),
+    backgroundColor: '#FFF5F0',
+    borderRadius: moderateScale(6),
+    borderWidth: 1,
+    borderColor: '#FBD38D',
+  },
+  retakePhotoText: {
+    color: PRIMARY_ORANGE,
+    fontSize: moderateScale(12),
+    fontWeight: '500',
+    marginLeft: horizontalScale(4),
   },
   footer: {
     flexDirection: 'row',
@@ -670,6 +850,14 @@ const styles = StyleSheet.create({
     padding: moderateScale(8),
     backgroundColor: '#E3F2FD',
     borderRadius: moderateScale(6),
+  },
+  debugContainer: {
+    backgroundColor: '#FFF3E0',
+    padding: moderateScale(8),
+    marginBottom: moderateScale(12),
+    borderRadius: moderateScale(6),
+    borderWidth: 1,
+    borderColor: '#FF9800',
   },
   statusSection: {
     backgroundColor: '#F5F5F5',
