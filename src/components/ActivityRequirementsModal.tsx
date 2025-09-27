@@ -164,6 +164,12 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
   const uploadPhotoWithAutoStart = async (photoUri: string) => {
     try {
       console.log('📤 Uploading photo + auto-start');
+      console.log('📤 Upload details:', {
+        workdayId,
+        activityType,
+        reason: reason || 'none',
+        photoUri
+      });
       setIsUploading(true);
       
       // Get current workday ID and activity type from props
@@ -189,6 +195,8 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         formData.append('reason', reason);
       }
       
+      console.log('📤 FormData prepared, making API call...');
+      
       // Get auth token
       const { secureTokenStorage } = await import('@/utils/secureStorage');
       const token = await secureTokenStorage.getAccessToken();
@@ -202,20 +210,35 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         body: formData
       });
       
+      console.log('📤 API response received, status:', response.status);
       const responseData = await response.json();
+      console.log('📤 API response data:', responseData);
       
       if (responseData.success && responseData.data?.activity) {
         const activity = responseData.data.activity;
-        console.log('✅ Photo uploaded:', responseData.data.photo_url);
-        console.log('⚡ Activity auto-started:', activity.id);
+        console.log('✅ Photo uploaded successfully:', responseData.data.photo_url);
+        console.log('⚡ Activity auto-started successfully:', activity.id);
+        console.log('⚡ Activity details:', {
+          id: activity.id,
+          type: activity.type,
+          start_ts: activity.start_ts
+        });
         
         setUploadedPhotoUrl(responseData.data.photo_url);
         showToast('Photo uploaded & activity started');
         
+        console.log('📤 Calling onComplete with:', {
+          reason: reason,
+          photoUrl: responseData.data.photo_url
+        });
+        
         // Call onComplete with the activity data
         onComplete(reason, responseData.data.photo_url);
+        
+        console.log('📤 onComplete called successfully');
       } else {
         console.error('❌ Upload failed:', responseData.error || responseData.message);
+        console.error('❌ Full response:', responseData);
         showToast(`Upload failed: ${responseData.message || responseData.error || 'Unknown error'}`);
       }
     } catch (error) {
@@ -223,6 +246,7 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
       showToast('Upload failed, please try again');
     } finally {
       setIsUploading(false);
+      console.log('📤 Upload process completed');
     }
   };
 

@@ -1120,29 +1120,17 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 
 
   const handleRequirementsComplete = async (reason?: string, photoUri?: string) => {
-    if (__DEV__) {
-      console.log(`🔍 [DEV] ===== REQUIREMENTS COMPLETE START =====`);
-      console.log(`🔍 [DEV] selectedActivityForRequirements:`, selectedActivityForRequirements);
-      console.log(`🔍 [DEV] reason:`, reason);
-      console.log(`🔍 [DEV] photoUri:`, photoUri);
-      console.log(`🔍 [DEV] workdayId:`, workdayId);
-      console.log(`🔍 [DEV] isWorkdayActive:`, isWorkdayActive);
-    }
+    console.log('📋 Requirements completed:', {
+      activity: selectedActivityForRequirements,
+      reason: reason || 'none',
+      photoUri: photoUri || 'none',
+      workdayId,
+      isWorkdayActive
+    });
 
     if (!selectedActivityForRequirements) {
-      if (__DEV__) {
-        console.log(`🔍 [DEV] ERROR: No selected activity for requirements`);
-      }
+      console.error('❌ No selected activity for requirements');
       return;
-    }
-
-    if (__DEV__) {
-      console.log(`🔍 [DEV] Requirements completed for ${selectedActivityForRequirements}:`, {
-        reason: reason,
-        photoUri: photoUri,
-        workdayId: workdayId,
-        isWorkdayActive: isWorkdayActive
-      });
     }
 
     setPendingReason(reason || "");
@@ -1151,77 +1139,46 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 
     // Add a small delay to ensure modal closes before starting activity
     setTimeout(async () => {
-      // Now start the activity with the provided requirements
-      if (__DEV__) {
-        console.log(`🔍 [DEV] Calling startActivityWithRequirements for ${selectedActivityForRequirements}`);
-        console.log(`🔍 [DEV] Activity start parameters:`, {
-          activity: selectedActivityForRequirements,
-          reason: reason,
-          photoUri: photoUri,
-          workdayId: workdayId,
-          isWorkdayActive: isWorkdayActive
-        });
-      }
+      console.log('📋 Starting activity with requirements...');
       
       try {
         await startActivityWithRequirements(selectedActivityForRequirements, reason, photoUri);
-        if (__DEV__) {
-          console.log(`🔍 [DEV] Activity start completed successfully for ${selectedActivityForRequirements}`);
-        }
+        console.log('✅ Activity start completed successfully');
       } catch (error) {
-        if (__DEV__) {
-          console.error(`🔍 [DEV] Error in handleRequirementsComplete:`, error);
-        }
+        console.error('❌ Error in handleRequirementsComplete:', error);
         showToast("Failed to start activity. Please try again.");
       }
     }, 100); // Small delay to ensure modal closes
   };
 
   const startActivityWithRequirements = async (activity: string, reason?: string, photoUri?: string) => {
-    if (__DEV__) {
-      console.log(`🔍 [DEV] startActivityWithRequirements called for ${activity}:`, {
-        isLoading: isLoading,
-        workdayId: workdayId,
-        isWorkdayActive: isWorkdayActive,
-        reason: reason,
-        photoUri: photoUri
-      });
-    }
+    console.log('🚀 Starting activity with requirements:', {
+      activity,
+      reason: reason || 'none',
+      photoUri: photoUri || 'none',
+      workdayId,
+      isWorkdayActive
+    });
 
     if (isLoading) {
-      if (__DEV__) {
-        console.log(`🔍 [DEV] Already loading, skipping startActivityWithRequirements`);
-        console.log(`🔍 [DEV] isLoading state:`, isLoading);
-      }
+      console.log('⏳ Already loading, skipping activity start');
       return;
     }
 
     if (!workdayId || !isWorkdayActive) {
-      if (__DEV__) {
-        console.log(`🔍 [DEV] Workday not active, cannot start activity`);
-        console.log(`🔍 [DEV] workdayId:`, workdayId);
-        console.log(`🔍 [DEV] isWorkdayActive:`, isWorkdayActive);
-        console.log(`🔍 [DEV] Attempting to start workday automatically...`);
-      }
+      console.log('⚠️ Workday not active, attempting to start workday...');
       
       // Try to start workday automatically
       try {
         await startWorkday();
-        if (__DEV__) {
-          console.log(`🔍 [DEV] Workday started successfully, retrying activity start`);
-        }
+        console.log('✅ Workday started successfully, retrying activity start');
         // Retry the activity start after workday is started
         setTimeout(() => {
-          if (__DEV__) {
-            console.log(`🔍 [DEV] Retrying activity start after workday was started`);
-          }
           startActivityWithRequirements(activity, reason, photoUri);
         }, 1000);
         return;
       } catch (workdayError) {
-        if (__DEV__) {
-          console.error(`🔍 [DEV] Failed to start workday:`, workdayError);
-        }
+        console.error('❌ Failed to start workday:', workdayError);
         Alert.alert("Error", "Please start a workday first");
         return;
       }
@@ -1298,6 +1255,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
 
       // Try to start activity via API first
+      console.log('🚀 Making API call to start activity:', {
+        workdayId,
+        activityType,
+        startTime,
+        finalReason,
+        finalPhotoUrl
+      });
+      
       let response;
       try {
         response = await activitiesService.startActivity(
@@ -1307,39 +1272,31 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           finalReason,
           finalPhotoUrl
         );
+        console.log('🚀 API response received:', response);
       } catch (apiError) {
-        if (__DEV__) {
-          console.log(`🔍 [DEV] API call failed, starting activity locally:`, apiError);
-        }
+        console.log('⚠️ API call failed, starting activity locally:', apiError);
         // If API fails, start locally
         response = { success: false, error: "API unavailable" };
       }
 
-      if (__DEV__) {
-        console.log(`🔍 [DEV] Start activity response:`, response);
-      }
-
       if (response.success || response.status === 200) {
         const startedActivity = response.data?.activity;
+        console.log('✅ Activity started successfully via API:', {
+          activityId: startedActivity?.id,
+          activityType: startedActivity?.type,
+          startTime: startedActivity?.start_ts || startTime
+        });
         
-        if (__DEV__) {
-          console.log(`🔍 [DEV] Activity start successful, updating state for ${activity}:`, {
-            startedActivity: startedActivity,
-            activityId: startedActivity?.id,
-            startTime: startedActivity?.start_ts || startTime
-          });
-        }
-        
-          setActivities(prev => ({
-            ...prev,
-          [activity]: { 
-            ...(prev[activity] || {}), 
-            isActive: true, 
-            isSelected: true,
-            id: startedActivity?.id || `temp_${Date.now()}`, // Use real database ID from response
-            startTime: startedActivity?.start_ts || startTime
-            }
-          }));
+        setActivities(prev => ({
+          ...prev,
+        [activity]: { 
+          ...(prev[activity] || {}), 
+          isActive: true, 
+          isSelected: true,
+          id: startedActivity?.id || `temp_${Date.now()}`, // Use real database ID from response
+          startTime: startedActivity?.start_ts || startTime
+          }
+        }));
         setCurrentActivity(activity);
         showToast(`${activity} activity started`);
 
@@ -1349,15 +1306,10 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         setPendingPhoto(null);
         userInteractingRef.current = false;
         
-        if (__DEV__) {
-          console.log(`🔍 [DEV] Successfully started activity with requirements: ${activity}`);
-          console.log(`🔍 [DEV] Activity state updated - isActive: true, currentActivity: ${activity}`);
-        }
+        console.log('✅ Activity state updated successfully');
       } else {
-        if (__DEV__) {
-          console.error(`🔍 [DEV] Failed to start activity via API:`, response);
-          console.log(`🔍 [DEV] Backend not ready, starting activity locally for testing`);
-        }
+        console.error('❌ Failed to start activity via API:', response);
+        console.log('⚠️ Starting activity locally as fallback');
         
         // Fallback: Start activity locally when backend is not ready
         const localActivityId = `local_${Date.now()}`;
