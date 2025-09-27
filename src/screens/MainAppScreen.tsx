@@ -153,7 +153,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const loadAdminActivities = async () => {
     try {
       const adminService = getAdminService();
-      const response = await adminService.getUserActivities();
+      const response = await adminService.getAvailableActivities();
       
       if (response.success && response.data && response.data.activities) {
         setAdminActivities(response.data.activities);
@@ -326,8 +326,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const getActivityTypeMapping = (): Record<string, string> => {
     const mapping: Record<string, string> = {};
     adminActivities.forEach(activity => {
+      // Use the exact type from backend response
       mapping[activity.name] = activity.type;
     });
+    
+    if (__DEV__) {
+      console.log("🔍 [DEV] Activity type mapping created:", mapping);
+      console.log("🔍 [DEV] Admin activities from /health/activities-available:", adminActivities.map(a => ({ name: a.name, type: a.type })));
+    }
     
     return mapping;
   };
@@ -1047,7 +1053,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               ...(prev[activity] || {}), 
               isActive: true, 
               isSelected: true,
-              id: startedActivity?.id || `temp_${Date.now()}`,
+              id: startedActivity?.id || `temp_${Date.now()}`, // Use real database ID from response
               startTime: startedActivity?.start_ts || startTime
                 }
               }));
@@ -1325,7 +1331,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             ...(prev[activity] || {}), 
             isActive: true, 
             isSelected: true,
-            id: startedActivity?.id || `temp_${Date.now()}`,
+            id: startedActivity?.id || `temp_${Date.now()}`, // Use real database ID from response
             startTime: startedActivity?.start_ts || startTime
             }
           }));
