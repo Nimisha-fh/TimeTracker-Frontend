@@ -988,6 +988,16 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         });
       }
       
+      // FORCE MODAL FOR TESTING - Remove this after fixing
+      if (activity === "Complex Task" || activity === "Test Activity with Requirements") {
+        if (__DEV__) {
+          console.log(`🔍 [DEV] FORCING MODAL for ${activity} - TESTING`);
+        }
+        setSelectedActivityForRequirements(activity);
+        setRequirementsModalVisible(true);
+        return;
+      }
+      
       if (needsReason || needsPhoto) {
         if (__DEV__) {
           console.log(`🔍 [DEV] Activity ${activity} requires input:`, {
