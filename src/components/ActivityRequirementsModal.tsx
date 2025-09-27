@@ -60,6 +60,20 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
     });
   }, [photoUri, uploadedPhotoUrl, isUploading, isLoading]);
 
+  // Debug button states
+  React.useEffect(() => {
+    if (visible && __DEV__) {
+      console.log(`🔍 [DEV] Button states for ${activityName}:`, {
+        cameraButtonDisabled: isLoading || isUploading,
+        galleryButtonDisabled: isLoading || isUploading,
+        isLoading,
+        isUploading,
+        requiresPhoto,
+        requiresReason
+      });
+    }
+  }, [visible, activityName, isLoading, isUploading, requiresPhoto, requiresReason]);
+
   const uploadPhoto = async (asset: any) => {
     try {
       console.log('🔍 [DEV] uploadPhoto called with asset:', {
@@ -115,22 +129,39 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
 
   const handleCameraCapture = async () => {
     try {
-      console.log('🔍 Capturing photo...');
+      console.log('🔍 [DEV] ===== CAMERA CAPTURE STARTED =====');
+      console.log('🔍 [DEV] Modal state before camera:', {
+        visible,
+        activityName,
+        reason,
+        isLoading,
+        isUploading,
+        workdayId,
+        activityType
+      });
       
       // Request camera permissions
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      console.log('🔍 [DEV] Camera permission status:', status);
       
       if (status !== 'granted') {
         Alert.alert('Permission Required', 'Camera permission is required to capture photos. Please enable camera access in your device settings.');
         return;
       }
 
+      console.log('🔍 [DEV] Launching camera...');
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: false,
         quality: 0.7,
         base64: false,
         exif: false,
+      });
+
+      console.log('🔍 [DEV] Camera result:', {
+        canceled: result.canceled,
+        hasAssets: result.assets && result.assets.length > 0,
+        assetUri: result.assets?.[0]?.uri
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -179,6 +210,19 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         formData.append('reason', reason);
       }
       
+      console.log('🔍 [DEV] FormData contents:', {
+        workday_id: workdayId,
+        activity_type: activityType,
+        context: 'activity_requirement',
+        auto_start: 'true',
+        reason: reason || 'not provided',
+        file: {
+          uri: photoUri,
+          name: `photo_${Date.now()}.jpg`,
+          type: 'image/jpeg'
+        }
+      });
+      
       // Get auth token
       const { secureTokenStorage } = await import('@/utils/secureStorage');
       const token = await secureTokenStorage.getAccessToken();
@@ -194,6 +238,13 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
       
       const responseData = await response.json();
       
+      console.log('🔍 [DEV] Upload response:', {
+        success: responseData.success,
+        data: responseData.data,
+        error: responseData.error,
+        message: responseData.message
+      });
+      
       if (responseData.success && responseData.data?.activity) {
         const activity = responseData.data.activity;
         console.log('✅ Photo uploaded:', responseData.data.photo_url);
@@ -205,8 +256,9 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         // Call onComplete with the activity data
         onComplete(reason, responseData.data.photo_url);
       } else {
-        console.error('❌ Upload failed:', responseData.error);
-        showToast('Upload failed, please try again');
+        console.error('❌ Upload failed:', responseData.error || responseData.message);
+        console.error('❌ Full response:', responseData);
+        showToast(`Upload failed: ${responseData.message || responseData.error || 'Unknown error'}`);
       }
     } catch (error) {
       console.error('❌ Error uploading photo:', error);
@@ -218,7 +270,16 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
 
   const handleImagePicker = async () => {
     try {
-      console.log('🔍 Selecting photo from gallery...');
+      console.log('🔍 [DEV] ===== GALLERY SELECTION STARTED =====');
+      console.log('🔍 [DEV] Modal state before gallery:', {
+        visible,
+        activityName,
+        reason,
+        isLoading,
+        isUploading,
+        workdayId,
+        activityType
+      });
       
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -226,6 +287,12 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         quality: 0.7,
         base64: false,
         exif: false,
+      });
+
+      console.log('🔍 [DEV] Gallery result:', {
+        canceled: result.canceled,
+        hasAssets: result.assets && result.assets.length > 0,
+        assetUri: result.assets?.[0]?.uri
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -385,8 +452,11 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
                 
                 <View style={styles.photoButtonsContainer}>
                   <TouchableOpacity
-                    style={[styles.photoButton, isUploading && styles.disabledButton]}
-                    onPress={handleCameraCapture}
+                    style={[styles.photoButton, (isLoading || isUploading) && styles.disabledButton]}
+                    onPress={() => {
+                      console.log('🔍 [DEV] Camera button pressed');
+                      handleCameraCapture();
+                    }}
                     disabled={isLoading || isUploading}
                   >
                     <Icon name="camera" type="ionicon" color={WHITE} size={moderateScale(20)} />
@@ -396,8 +466,11 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={[styles.photoButton, isUploading && styles.disabledButton]}
-                    onPress={handleImagePicker}
+                    style={[styles.photoButton, (isLoading || isUploading) && styles.disabledButton]}
+                    onPress={() => {
+                      console.log('🔍 [DEV] Gallery button pressed');
+                      handleImagePicker();
+                    }}
                     disabled={isLoading || isUploading}
                   >
                     <Icon name="image" type="ionicon" color={WHITE} size={moderateScale(20)} />
