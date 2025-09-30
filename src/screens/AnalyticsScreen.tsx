@@ -35,6 +35,49 @@ import {
 } from "@/utils/timeUtils";
 import { devReport } from "@/utils/devReport";
 
+/**
+ * Helper function to detect if an activity is auto-started
+ * Auto-start activities have start_ts that's 1-3 hours behind current time
+ */
+const isAutoStartActivity = (start_ts: number): boolean => {
+  const currentTime = Date.now();
+  const timeDiff = currentTime - start_ts;
+  const hoursDiff = timeDiff / (1000 * 60 * 60);
+  return hoursDiff > 1 && hoursDiff < 3;
+};
+
+/**
+ * Helper function to calculate activity duration with auto-start correction
+ * For auto-start activities: subtract 2 hours from duration
+ * For regular activities: use duration as-is
+ */
+const calculateActivityDuration = (activity: any): number => {
+  if (!activity.end_ts) {
+    return activity.duration_seconds || 0;
+  }
+
+  // Calculate base duration
+  const baseDuration = Math.floor((activity.end_ts - activity.start_ts) / 1000);
+  
+  // Check if this is an auto-start activity
+  if (isAutoStartActivity(activity.start_ts)) {
+    // For auto-start activities: subtract 2 hours (7200 seconds) from duration
+    const correctedDuration = baseDuration - 7200;
+    console.log('🔍 Auto-start activity duration correction:', {
+      activity_type: activity.type,
+      start_ts: activity.start_ts,
+      end_ts: activity.end_ts,
+      base_duration_seconds: baseDuration,
+      corrected_duration_seconds: correctedDuration,
+      adjustment: '-2 hours (7200 seconds)'
+    });
+    return Math.max(0, correctedDuration); // Ensure non-negative duration
+  } else {
+    // For regular activities: use duration as-is
+    return baseDuration;
+  }
+};
+
 const AnalyticsScreen: React.FC = () => {
   const [dayLogs, setDayLogs] = useState<DayLogsResponse | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(getTodayBerlinDate());
@@ -287,7 +330,7 @@ const AnalyticsScreen: React.FC = () => {
           </Text>
         </View>
         <Text style={styles.activityDuration}>
-          {formatDuration(activity.end_ts ? Math.floor((activity.end_ts - activity.start_ts) / 1000) : activity.duration_seconds)}
+          {formatDuration(calculateActivityDuration(activity))}
         </Text>
       </View>
 
@@ -352,7 +395,7 @@ const AnalyticsScreen: React.FC = () => {
     const { summary } = dayLogs;
     // Recalculate total duration from activities to avoid backend timezone issues
     const recalculatedTotalDuration = dayLogs.activities?.reduce((total, activity) => {
-      const activityDuration = activity.end_ts ? Math.floor((activity.end_ts - activity.start_ts) / 1000) : activity.duration_seconds;
+      const activityDuration = calculateActivityDuration(activity);
       return total + activityDuration;
     }, 0) || 0;
     
@@ -372,7 +415,7 @@ const AnalyticsScreen: React.FC = () => {
         start_ts: activity.start_ts,
         end_ts: activity.end_ts,
         duration_seconds: activity.duration_seconds,
-        calculated_duration: activity.end_ts ? Math.floor((activity.end_ts - activity.start_ts) / 1000) : 'no_end_ts'
+        calculated_duration: calculateActivityDuration(activity)
       }))
     });
 
@@ -389,10 +432,7 @@ const AnalyticsScreen: React.FC = () => {
               {getActivityName(typeSummary.type)}:
             </Text>
             <Text style={styles.summaryValue}>
-              {formatDuration(dayLogs.activities?.find(activity => activity.type === typeSummary.type)?.end_ts ? 
-                Math.floor((dayLogs.activities.find(activity => activity.type === typeSummary.type).end_ts - 
-                           dayLogs.activities.find(activity => activity.type === typeSummary.type).start_ts) / 1000) : 
-                typeSummary.duration_seconds)} ({typeSummary.percent.toFixed(1)}%)
+              {formatDuration(calculateActivityDuration(dayLogs.activities?.find(activity => activity.type === typeSummary.type) || typeSummary))} ({typeSummary.percent.toFixed(1)}%)
             </Text>
           </View>
         ))}
@@ -495,7 +535,7 @@ const AnalyticsScreen: React.FC = () => {
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Duration:</Text>
                   <Text style={styles.detailValue}>
-                    {formatDuration(selectedActivity.end_ts ? Math.floor((selectedActivity.end_ts - selectedActivity.start_ts) / 1000) : selectedActivity.duration_seconds)}
+                    {formatDuration(calculateActivityDuration(selectedActivity))}
                   </Text>
                 </View>
                 {selectedActivity.reason && (
