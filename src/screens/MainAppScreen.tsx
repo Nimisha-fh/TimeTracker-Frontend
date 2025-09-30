@@ -575,8 +575,11 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       activities: Object.keys(activities).map(key => ({
         name: key,
         isActive: activities[key]?.isActive,
-        startTime: activities[key]?.startTime
-      }))
+        isSelected: activities[key]?.isSelected,
+        startTime: activities[key]?.startTime,
+        id: activities[key]?.id
+      })),
+      currentActivity: currentActivity
     });
     
     if (hasActiveActivity) {
@@ -1149,6 +1152,9 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     console.log('🎯 handleAutoStartSuccess FUNCTION CALLED!');
     console.log('📤 Photo uploaded and activity started → updating state and timer');
     console.log('🔍 Auto-start activity data:', activityData);
+    console.log('🔍 Activity name received:', activityName);
+    console.log('🔍 Available activities in state:', Object.keys(activities));
+    console.log('🔍 Activity state for this name:', activities[activityName]);
     
     // Handle new backend API format: start_ts (epoch milliseconds)
     const activityId = activityData.activity_id || activityData.id;
@@ -1217,6 +1223,22 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     
     // Set as current activity
     setCurrentActivity(activityName);
+    
+    console.log('🔍 Auto-start state update complete:', {
+      activityName,
+      setCurrentActivityCalled: true,
+      activityState: {
+        isActive: true,
+        isSelected: true,
+        startTime: startTimestamp,
+        id: activityId
+      },
+      currentActivities: Object.keys(activities).map(key => ({
+        name: key,
+        isActive: activities[key]?.isActive,
+        isSelected: activities[key]?.isSelected
+      }))
+    });
     
     console.log('⏱️ Activity timer should start automatically via useEffect');
     showToast('✅ Activity started automatically after photo upload');
