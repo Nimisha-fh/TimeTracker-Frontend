@@ -402,14 +402,6 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
               </Text>
             </View>
 
-            {/* Debug Info */}
-            {__DEV__ && (
-              <View style={styles.debugContainer}>
-                <Text style={styles.debugText}>
-                  DEBUG: requiresReason={requiresReason ? 'true' : 'false'}, requiresPhoto={requiresPhoto ? 'true' : 'false'}
-                </Text>
-              </View>
-            )}
 
             {/* Reason Input Section */}
             {requiresReason && (
@@ -521,47 +513,52 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   modalContainer: {
     backgroundColor: WHITE,
-    borderRadius: moderateScale(12),
+    borderRadius: moderateScale(20),
     width: '90%',
+    maxWidth: horizontalScale(400),
     maxHeight: '80%',
-    elevation: 10,
+    elevation: 15,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: horizontalScale(20),
-    paddingVertical: verticalScale(15),
+    paddingHorizontal: horizontalScale(24),
+    paddingVertical: verticalScale(20),
     borderBottomWidth: 1,
-    borderBottomColor: LIGHT_GRAY,
+    borderBottomColor: '#E8E8E8',
+    backgroundColor: '#FAFAFA',
+    borderTopLeftRadius: moderateScale(20),
+    borderTopRightRadius: moderateScale(20),
   },
   title: {
-    fontSize: moderateScale(18),
-    fontWeight: 'bold',
-    color: DARK_GRAY,
+    fontSize: moderateScale(20),
+    fontWeight: '700',
+    color: '#2C2C2C',
+    letterSpacing: 0.5,
   },
   closeButton: {
     padding: moderateScale(5),
   },
   content: {
-    paddingHorizontal: horizontalScale(20),
-    paddingVertical: verticalScale(20),
+    paddingHorizontal: horizontalScale(24),
+    paddingVertical: verticalScale(24),
   },
   // Activity Info Section
   activityInfoSection: {
     backgroundColor: '#F8F9FA',
-    padding: horizontalScale(16),
-    borderRadius: moderateScale(8),
+    padding: horizontalScale(20),
+    borderRadius: moderateScale(12),
     marginBottom: verticalScale(20),
     borderLeftWidth: 4,
     borderLeftColor: PRIMARY_ORANGE,
@@ -589,14 +586,19 @@ const styles = StyleSheet.create({
     marginBottom: verticalScale(8),
   },
   textInput: {
-    borderWidth: 1,
-    borderColor: LIGHT_GRAY,
-    borderRadius: moderateScale(6),
-    paddingHorizontal: horizontalScale(12),
-    paddingVertical: verticalScale(10),
+    borderWidth: 1.5,
+    borderColor: '#E0E0E0',
+    borderRadius: moderateScale(10),
+    paddingHorizontal: horizontalScale(16),
+    paddingVertical: verticalScale(12),
     fontSize: moderateScale(14),
     color: DARK_GRAY,
     backgroundColor: WHITE,
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
   },
   // Photo Buttons Row
   photoButtonsRow: {
@@ -609,8 +611,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: verticalScale(12),
-    borderRadius: moderateScale(6),
+    paddingVertical: verticalScale(14),
+    paddingHorizontal: horizontalScale(16),
+    borderRadius: moderateScale(12),
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
   },
   photoButtonText: {
     color: WHITE,
@@ -816,19 +824,29 @@ const styles = StyleSheet.create({
   footer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingHorizontal: horizontalScale(20),
-    paddingVertical: verticalScale(15),
+    paddingHorizontal: horizontalScale(24),
+    paddingVertical: verticalScale(20),
     borderTopWidth: 1,
-    borderTopColor: LIGHT_GRAY,
+    borderTopColor: '#E8E8E8',
+    backgroundColor: '#FAFAFA',
+    borderBottomLeftRadius: moderateScale(20),
+    borderBottomRightRadius: moderateScale(20),
   },
   button: {
     flex: 0.45,
-    paddingVertical: verticalScale(12),
-    borderRadius: moderateScale(8),
+    paddingVertical: verticalScale(14),
+    borderRadius: moderateScale(12),
     alignItems: 'center',
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
   cancelButton: {
-    backgroundColor: LIGHT_GRAY,
+    backgroundColor: '#F5F5F5',
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
   },
   submitButton: {
     backgroundColor: PRIMARY_ORANGE,
@@ -837,14 +855,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#ccc',
   },
   cancelButtonText: {
-    color: DARK_GRAY,
+    color: '#666666',
     fontSize: moderateScale(14),
-    fontWeight: 'bold',
+    fontWeight: '600',
   },
   submitButtonText: {
     color: WHITE,
     fontSize: moderateScale(14),
-    fontWeight: 'bold',
+    fontWeight: '600',
   },
   debugSection: {
     marginTop: moderateScale(16),
@@ -869,14 +887,6 @@ const styles = StyleSheet.create({
     padding: moderateScale(8),
     backgroundColor: '#E3F2FD',
     borderRadius: moderateScale(6),
-  },
-  debugContainer: {
-    backgroundColor: '#FFF3E0',
-    padding: moderateScale(8),
-    marginBottom: moderateScale(12),
-    borderRadius: moderateScale(6),
-    borderWidth: 1,
-    borderColor: '#FF9800',
   },
   statusSection: {
     backgroundColor: '#F5F5F5',
