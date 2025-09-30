@@ -571,7 +571,13 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     }
     
     const hasActiveActivity = Object.values(activities).some(activity => activity && activity.isActive);
-    console.log('🔍 Activity timer useEffect - hasActiveActivity:', hasActiveActivity);
+    console.log('🔍 Activity timer useEffect - hasActiveActivity:', hasActiveActivity, {
+      activities: Object.keys(activities).map(key => ({
+        name: key,
+        isActive: activities[key]?.isActive,
+        startTime: activities[key]?.startTime
+      }))
+    });
     
     if (hasActiveActivity) {
       console.log('⏱️ Starting activity timer for active activities');
@@ -585,7 +591,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             if (activity && activity.isActive && activity.startTime !== null && Number.isFinite(activity.startTime)) {
               const elapsed = Math.floor((now - activity.startTime) / 1000);
               if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed !== activity.time) {
-                console.log(`⏱️ Updating timer for ${activityName}: ${elapsed}s`);
+                console.log(`⏱️ Updating timer for ${activityName}:`, {
+                  now: now,
+                  startTime: activity.startTime,
+                  startTimeDate: new Date(activity.startTime).toISOString(),
+                  elapsed_seconds: elapsed,
+                  current_time: new Date().toISOString(),
+                  difference_hours: (now - activity.startTime) / (1000 * 60 * 60)
+                });
                 updated[activityName] = { ...activity, time: elapsed };
                 hasChanges = true;
               }
@@ -1133,115 +1146,38 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 
 
   const handleAutoStartSuccess = (activityData: any, activityName: string) => {
+    console.log('🎯 handleAutoStartSuccess FUNCTION CALLED!');
     console.log('📤 Photo uploaded and activity started → updating state and timer');
     console.log('🔍 Auto-start activity data:', activityData);
     
-    // Handle different field names from backend
+    // Handle new backend API format: start_ts (epoch milliseconds)
     const activityId = activityData.activity_id || activityData.id;
-    const startTime = activityData.start_time || activityData.start_ts;
+    const startTs = activityData.start_ts; // New API format - epoch milliseconds
     
-    // Get workday start time as reference
-    const workdayStartMs = workdayStartTime ? workdayStartTime * 1000 : (currentWorkday?.start_ts ? currentWorkday.start_ts * 1000 : null);
-    console.log('🔍 Workday reference time:', {
-      workdayStartTime,
-      workdayStartMs,
-      currentWorkdayStart: currentWorkday?.start_ts,
-      currentWorkdayStartMs: currentWorkday?.start_ts ? currentWorkday.start_ts * 1000 : null,
-      workdayDate: workdayStartMs ? new Date(workdayStartMs).toISOString() : null,
-      workdayLocalDate: workdayStartMs ? new Date(workdayStartMs).toLocaleString() : null
+    console.log('🔍 Backend timestamp data (NEW API):', {
+      activityId,
+      startTs,
+      startTsType: typeof startTs,
+      fullActivityData: activityData
     });
     
-    // Convert start_time to timestamp if it's a string
+    // Use start_ts directly - it's already epoch milliseconds from backend
     let startTimestamp;
-    if (typeof startTime === 'string') {
-      // Parse the ISO string with timezone offset using proper validation
-      startTimestamp = validateAndConvertTimestamp(startTime);
-      
-      if (!startTimestamp) {
-        console.error('❌ Failed to parse start_time string:', startTime);
-        startTimestamp = workdayStartMs || Date.now();
-      } else {
-        const dateObj = new Date(startTimestamp);
-        
-        console.log('🔍 Converting start_time string to timestamp:', {
-          original: startTime,
-          parsed_date: dateObj,
-          converted: startTimestamp,
-          utc_iso: dateObj.toISOString(),
-          local_iso: dateObj.toLocaleString(),
-          berlin_iso: dateObj.toLocaleString('en-US', { timeZone: 'Europe/Berlin' }),
-          timezone_offset: dateObj.getTimezoneOffset(),
-          current_time: Date.now(),
-          current_date: new Date().toISOString(),
-          current_berlin: new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' }),
-          difference_ms: Date.now() - startTimestamp,
-          difference_hours: (Date.now() - startTimestamp) / (1000 * 60 * 60)
-        });
-        
-        // Check if the timestamp seems reasonable (not in the future or too far in the past)
-        const now = Date.now();
-        const timeDiff = Math.abs(now - startTimestamp);
-        const maxDiff = 24 * 60 * 60 * 1000; // 24 hours
-        
-        // Check if the year is clearly wrong (like 2025 when we're in 2024)
-        const backendYear = dateObj.getFullYear();
-        const currentYear = new Date().getFullYear();
-        
-        console.log('🔍 Timestamp validation:', {
-          timeDiffMs: timeDiff,
-          timeDiffHours: timeDiff / (1000 * 60 * 60),
-          backendYear: backendYear,
-          currentYear: currentYear,
-          isReasonable: timeDiff < maxDiff && Math.abs(backendYear - currentYear) <= 1
-        });
-        
-        // Only override if clearly wrong (future time or wrong year)
-        if (startTimestamp > now + 60000) { // More than 1 minute in the future
-          console.warn('⚠️ Start time is in the future, using workday start time or current time instead');
-          startTimestamp = workdayStartMs || now;
-        } else if (Math.abs(backendYear - currentYear) > 1) { // Year is off by more than 1 year
-          console.warn(`⚠️ Backend year (${backendYear}) differs significantly from current year (${currentYear}), using workday start time or current time instead`);
-          startTimestamp = workdayStartMs || now;
-        } else {
-          console.log('✅ Backend timestamp appears valid, using as-is');
-        }
-      }
-      
-    } else if (typeof startTime === 'number') {
-      startTimestamp = validateAndConvertTimestamp(startTime);
-      if (!startTimestamp) {
-        console.error('❌ Failed to validate numeric start_time:', startTime);
-        startTimestamp = workdayStartMs || Date.now();
-      } else {
-        console.log('🔍 Using numeric start_time:', {
-          value: startTimestamp,
-          current_time: Date.now(),
-          difference_ms: Date.now() - startTimestamp
-        });
-        
-        // Validate numeric timestamp too
-        const now = Date.now();
-        const timeDiff = Math.abs(now - startTimestamp);
-        const maxDiff = 24 * 60 * 60 * 1000; // 24 hours
-        
-        if (startTimestamp > now + 60000 || timeDiff > maxDiff) {
-          console.warn('⚠️ Numeric start time seems wrong, using workday start time or current time instead');
-          startTimestamp = workdayStartMs || now;
-        }
-      }
+    if (typeof startTs === 'number' && Number.isFinite(startTs)) {
+      startTimestamp = startTs;
     } else {
-      // Fallback to workday start time or current time if no valid start time
-      startTimestamp = workdayStartMs || Date.now();
-      console.log('🔍 No valid start_time, using workday start time or current time:', {
-        value: startTimestamp,
-        usingWorkday: !!workdayStartMs
-      });
+      // Fallback to current time if start_ts is invalid
+      console.warn('⚠️ Invalid start_ts from backend, using current time');
+      startTimestamp = Date.now();
     }
     
-    console.log('🔍 Final startTimestamp for activity timer:', {
-      value: startTimestamp,
+    console.log('🔍 Final startTimestamp for timer (NEW API):', {
+      originalStartTs: startTs,
+      finalTimestamp: startTimestamp,
       isValid: Number.isFinite(startTimestamp),
-      date: new Date(startTimestamp).toISOString()
+      date: new Date(startTimestamp).toISOString(),
+      berlinTime: new Date(startTimestamp).toLocaleString('en-US', { timeZone: 'Europe/Berlin' }),
+      source: 'photo-auto-start-backend' // Backend now sends epoch ms directly
     });
     
     // Update activity state
@@ -1258,11 +1194,18 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         }
       };
       
-      console.log('🔍 Updated activity state:', {
+      const startTime = updated[activityName].startTime;
+      console.log('🔍 Updated activity state - TIMER SHOULD START:', {
         activityName,
         isActive: updated[activityName].isActive,
-        startTime: updated[activityName].startTime,
-        time: updated[activityName].time
+        startTime: startTime,
+        startTimeDate: startTime ? new Date(startTime).toISOString() : 'null',
+        startTimeBerlin: startTime ? new Date(startTime).toLocaleString('en-US', { timeZone: 'Europe/Berlin' }) : 'null',
+        time: updated[activityName].time,
+        currentTime: Date.now(),
+        currentDate: new Date().toISOString(),
+        difference_ms: startTime ? Date.now() - startTime : 'null',
+        expectedElapsed: startTime ? Math.floor((Date.now() - startTime) / 1000) : 'null'
       });
       
       return updated;

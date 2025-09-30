@@ -43,7 +43,8 @@ export const epochToBerlinTime = (epochMs: number): string => {
 };
 
 /**
- * Convert epoch milliseconds to Berlin time string with seconds (HH:MM:SS)
+ * Convert epoch milliseconds to time string with seconds (HH:MM:SS)
+ * Since backend timestamps are already in the correct timezone, just format them
  */
 export const epochToBerlinTimeWithSeconds = (epochMs: number): string => {
   if (!Number.isFinite(epochMs) || epochMs <= 0) {
@@ -52,21 +53,24 @@ export const epochToBerlinTimeWithSeconds = (epochMs: number): string => {
   
   try {
     const date = new Date(epochMs);
-    return date.toLocaleTimeString('en-US', { 
-      timeZone: 'Europe/Berlin',
+    // Since backend timestamps are already correct, just format without timezone conversion
+    const timeString = date.toLocaleTimeString('en-US', { 
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
       hour12: false
     });
+    
+    return timeString;
   } catch (error) {
-    console.error('Error converting epoch to Berlin time with seconds:', error);
+    console.error('Error converting epoch to time with seconds:', error);
     return "—";
   }
 };
 
 /**
- * Convert epoch milliseconds to Berlin datetime string (YYYY-MM-DD HH:MM:SS)
+ * Convert epoch milliseconds to datetime string (YYYY-MM-DD HH:MM:SS)
+ * Since backend timestamps are already correct, just format them
  */
 export const epochToBerlinDateTime = (epochMs: number): string => {
   if (!Number.isFinite(epochMs) || epochMs <= 0) {
@@ -75,9 +79,8 @@ export const epochToBerlinDateTime = (epochMs: number): string => {
   
   try {
     const date = new Date(epochMs);
-    const dateStr = date.toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' }); // YYYY-MM-DD
+    const dateStr = date.toLocaleDateString('en-CA'); // YYYY-MM-DD
     const timeStr = date.toLocaleTimeString('en-US', { 
-      timeZone: 'Europe/Berlin',
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
@@ -85,7 +88,7 @@ export const epochToBerlinDateTime = (epochMs: number): string => {
     });
     return `${dateStr} ${timeStr}`;
   } catch (error) {
-    console.error('Error converting epoch to Berlin datetime:', error);
+    console.error('Error converting epoch to datetime:', error);
     return "—";
   }
 };
@@ -144,23 +147,22 @@ export const berlinDateToEpoch = (dateString: string): number => {
 
 /**
  * Validate and convert timestamp to epoch milliseconds
- * Properly handles ISO 8601 format with timezone offset (e.g., "2025-09-27T05:37:30+02:00")
+ * Backend now sends start_ts as epoch milliseconds directly - no conversion needed!
  */
 export const validateAndConvertTimestamp = (timestamp: any): number | null => {
   if (!timestamp) return null;
   
   let num: number;
-  if (typeof timestamp === 'string') {
-    // For ISO 8601 strings with timezone offset, Date.parse() handles them correctly
-    // Examples: "2025-09-27T05:37:30+02:00", "2025-09-27T05:37:30.961900+02:00"
+  if (typeof timestamp === 'number') {
+    // Backend now sends epoch milliseconds directly
+    num = timestamp;
+  } else if (typeof timestamp === 'string') {
+    // Fallback for any remaining ISO strings (should be rare now)
     num = Date.parse(timestamp);
     
-    // If Date.parse() fails (returns NaN), try with new Date()
     if (isNaN(num)) {
       num = new Date(timestamp).getTime();
     }
-  } else if (typeof timestamp === 'number') {
-    num = timestamp;
   } else {
     return null;
   }

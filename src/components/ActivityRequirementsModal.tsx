@@ -202,29 +202,48 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
           const activity = responseData.data.activity;
           const photoUrl = responseData.data.activity.photo_url || responseData.data.upload?.photo_url;
           
-          console.log("✅ Activity auto-started:", responseData.data.activity);
+          // Backend now sends start_ts as epoch milliseconds - use it directly!
+          const backendStartTs = activity.start_ts;
+          console.log('🔍 Backend auto-start timestamp (NEW API):', {
+            backendStartTs,
+            backendType: typeof backendStartTs,
+            backendISO: new Date(backendStartTs).toISOString(),
+            backendBerlin: new Date(backendStartTs).toLocaleString('en-US', { timeZone: 'Europe/Berlin' }),
+            isValid: Number.isFinite(backendStartTs)
+          });
+          
+          // Use backend timestamp directly - no need to override with local time
+          const activityWithBackendTime = {
+            ...activity,
+            start_ts: backendStartTs // Use backend epoch milliseconds directly
+          };
+          
+          console.log("✅ Activity auto-started (NEW API):", activityWithBackendTime);
           console.log('⚡ Activity details:', {
             id: activity.activity_id || activity.id,
             type: activity.type,
-            start_time: activity.start_time,
+            start_ts: activityWithBackendTime.start_ts,
             status: activity.status
           });
           
           setUploadedPhotoUrl(photoUrl);
           
-          // Call the auto-start success handler to update state and start timer
-          onAutoStartSuccess(activity, activityName);
+          // Call the auto-start success handler with backend timestamp
+          console.log('🚀 About to call onAutoStartSuccess with:', {
+            activityWithBackendTime,
+            activityName,
+            backendStartTs
+          });
+          onAutoStartSuccess(activityWithBackendTime, activityName);
+          console.log('✅ onAutoStartSuccess called successfully');
           
-          // Show success toast with properly formatted Berlin time
-          const parsedTimestamp = validateAndConvertTimestamp(activity.start_time) || Date.now();
-          const startTimeFormatted = epochToBerlinDateTime(parsedTimestamp);
-          
-          console.log('🔍 Success toast timestamp debugging:', {
-            original_start_time: activity.start_time,
-            parsed_timestamp: parsedTimestamp,
-            formatted_time: startTimeFormatted,
-            current_time: Date.now(),
-            current_berlin: epochToBerlinDateTime(Date.now())
+          // Show success toast with backend timestamp in Berlin timezone
+          const startTimeFormatted = new Date(backendStartTs).toLocaleString('en-US', {
+            timeZone: 'Europe/Berlin',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false
           });
           
           showToast(`✅ Activity started at ${startTimeFormatted}`);
@@ -397,7 +416,9 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
       <View style={styles.overlay}>
         <View style={styles.modalContainer}>
           <View style={styles.header}>
-            <Text style={styles.title}>Start {activityName}</Text>
+            <Text style={styles.title}>
+              {requiresPhoto && requiresReason ? `Add Requirements for ${activityName}` : `Start ${activityName}`}
+            </Text>
             <TouchableOpacity onPress={handleCancel} style={styles.closeButton}>
               <Icon name="close" type="ionicon" size={moderateScale(24)} color={DARK_GRAY} />
             </TouchableOpacity>
@@ -491,34 +512,45 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
             )}
           </View>
 
-          <View style={styles.footer}>
-            <TouchableOpacity
-              style={[styles.button, styles.cancelButton]}
-              onPress={handleCancel}
-              disabled={isLoading}
-            >
-              <Text style={styles.cancelButtonText}>Cancel</Text>
-            </TouchableOpacity>
+          {/* Hide footer buttons when both photo and reason are required (auto-start mode) */}
+          {!(requiresPhoto && requiresReason) && (
+            <View style={styles.footer}>
+              <TouchableOpacity
+                style={[styles.button, styles.cancelButton]}
+                onPress={handleCancel}
+                disabled={isLoading}
+              >
+                <Text style={styles.cancelButtonText}>Cancel</Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[
-                styles.button, 
-                styles.submitButton, 
-                isSubmitDisabled && styles.disabledButton,
-                { borderWidth: 2, borderColor: isSubmitDisabled ? '#ccc' : '#4CAF50' }
-              ]}
-              onPress={handleSubmit}
-              disabled={isSubmitDisabled}
-            >
-              <Text style={[
-                styles.submitButtonText,
-                { fontSize: moderateScale(16), fontWeight: 'bold' }
-              ]}>
-                {isLoading ? 'Starting...' : isUploading ? 'Uploading...' : `Start ${activityName}`}
+              <TouchableOpacity
+                style={[
+                  styles.button, 
+                  styles.submitButton, 
+                  isSubmitDisabled && styles.disabledButton,
+                  { borderWidth: 2, borderColor: isSubmitDisabled ? '#ccc' : '#4CAF50' }
+                ]}
+                onPress={handleSubmit}
+                disabled={isSubmitDisabled}
+              >
+                <Text style={[
+                  styles.submitButtonText,
+                  { fontSize: moderateScale(16), fontWeight: 'bold' }
+                ]}>
+                  {isLoading ? 'Starting...' : isUploading ? 'Uploading...' : `Start ${activityName}`}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Show auto-start message when both photo and reason are required */}
+          {requiresPhoto && requiresReason && (
+            <View style={styles.autoStartFooter}>
+              <Text style={styles.autoStartText}>
+                📸📝 Activity will start automatically after photo upload
               </Text>
-            </TouchableOpacity>
-            
-          </View>
+            </View>
+          )}
         </View>
       </View>
     </Modal>
@@ -846,6 +878,23 @@ const styles = StyleSheet.create({
     backgroundColor: '#FAFAFA',
     borderBottomLeftRadius: moderateScale(20),
     borderBottomRightRadius: moderateScale(20),
+  },
+  autoStartFooter: {
+    paddingHorizontal: horizontalScale(24),
+    paddingVertical: verticalScale(20),
+    backgroundColor: '#F0F8FF',
+    borderTopWidth: 1,
+    borderTopColor: '#B0D4FF',
+    borderBottomLeftRadius: moderateScale(20),
+    borderBottomRightRadius: moderateScale(20),
+    alignItems: 'center',
+  },
+  autoStartText: {
+    fontSize: moderateScale(14),
+    fontWeight: '500',
+    color: '#1976D2',
+    textAlign: 'center',
+    lineHeight: moderateScale(20),
   },
   button: {
     flex: 0.45,
