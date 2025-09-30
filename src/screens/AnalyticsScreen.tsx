@@ -206,7 +206,25 @@ const AnalyticsScreen: React.FC = () => {
     const { workday } = dayLogs;
     const startTime = epochToBerlinTimeWithSeconds(workday.start_ts);
     const endTime = workday.end_ts ? epochToBerlinTimeWithSeconds(workday.end_ts) : "—";
-    const totalWorked = formatDuration(workday.total_duration_seconds || 0);
+    // Calculate duration manually if backend value seems wrong
+    const backendDuration = workday.total_duration_seconds || 0;
+    const calculatedDuration = workday.end_ts ? Math.floor((workday.end_ts - workday.start_ts) / 1000) : 0;
+    
+    // Use calculated duration if backend duration seems significantly wrong
+    const finalDuration = Math.abs(backendDuration - calculatedDuration) > 60 ? calculatedDuration : backendDuration;
+    const totalWorked = formatDuration(finalDuration);
+    
+    // Debug duration calculation
+    console.log('🔍 Workday duration debug:', {
+      start_ts: workday.start_ts,
+      end_ts: workday.end_ts,
+      backend_duration_seconds: backendDuration,
+      calculated_seconds: calculatedDuration,
+      difference_seconds: Math.abs(backendDuration - calculatedDuration),
+      using_calculated: Math.abs(backendDuration - calculatedDuration) > 60,
+      final_duration: finalDuration,
+      formatted: totalWorked
+    });
 
     return (
       <View style={styles.workdayHeader}>
@@ -323,6 +341,17 @@ const AnalyticsScreen: React.FC = () => {
 
     const { summary } = dayLogs;
     const totalDuration = formatDuration(summary.total_duration_seconds);
+    
+    // Debug activity duration calculation
+    console.log('🔍 Activity duration debug:', {
+      summary_total_duration_seconds: summary.total_duration_seconds,
+      formatted: totalDuration,
+      by_type: summary.by_type?.map(type => ({
+        type: type.type,
+        duration_seconds: type.duration_seconds,
+        percent: type.percent
+      }))
+    });
 
     return (
       <View style={styles.summaryContainer}>

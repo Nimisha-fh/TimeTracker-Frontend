@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useState, useEffect, useCallback, useRef, useReducer } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import {
   View,
@@ -42,7 +42,6 @@ import { devReport } from "@/utils/devReport";
 import { getUploadsService } from "@/services/Uploads";
 import { getSharedTimerService } from "@/services/SharedTimer";
 import ActivityRequirementsModal from "@/components/ActivityRequirementsModal";
-import * as FileSystem from 'expo-file-system';
 
 interface MainAppScreenProps {
   navigation: any;
@@ -116,77 +115,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const [requirementsModalVisible, setRequirementsModalVisible] = useState(false);
   const [selectedActivityForRequirements, setSelectedActivityForRequirements] = useState<string>("");
   const userInteractingRef = useRef<boolean>(false);
-  const interactionLockedRef = useRef<boolean>(false);
-  
-  // Offline activities queue for sync
-  const [pendingOfflineActivities, setPendingOfflineActivities] = useState<Array<{
-    activity: string;
-    reason?: string;
-    photoUri?: string;
-    timestamp: number;
-  }>>([]);
-  
-  // Timer cleanup refs
-  const timerRefs = useRef<Set<NodeJS.Timeout>>(new Set());
-  const activityTimerRef = useRef<NodeJS.Timeout | null>(null);
-  
-  // Timer management utilities
-  const addTimer = (timer: NodeJS.Timeout) => {
-    timerRefs.current.add(timer);
-    return timer;
-  };
-  
-  const clearAllTimers = () => {
-    timerRefs.current.forEach(timer => clearTimeout(timer));
-    timerRefs.current.clear();
-    if (activityTimerRef.current) {
-      clearInterval(activityTimerRef.current);
-      activityTimerRef.current = null;
-    }
-  };
-  
-  // Cleanup on unmount
-  React.useEffect(() => {
-    return () => {
-      clearAllTimers();
-    };
-  }, []);
 
-  // Debug modal state
-  React.useEffect(() => {
-    if (__DEV__) {
-      console.log(`🔍 [DEV] Modal state changed:`, {
-        visible: requirementsModalVisible,
-        activityName: selectedActivityForRequirements,
-        requiresReason: activities[selectedActivityForRequirements]?.requiresReason || false,
-        requiresPhoto: activities[selectedActivityForRequirements]?.requiresImage || false
-      });
-    }
-  }, [requirementsModalVisible, selectedActivityForRequirements, activities]);
-
-  // CRITICAL: Workday state protection when modal closes
-  React.useEffect(() => {
-    if (!requirementsModalVisible && isWorkdayActive && workdayId) {
-      if (__DEV__) {
-        console.log('🔍 [DEV] ===== MODAL CLOSED - PROTECTING WORKDAY STATE =====');
-        console.log('🔍 [DEV] Workday state protection:', {
-          workdayId,
-          isWorkdayActive,
-          workdayDuration,
-          workdayStartTime,
-          currentActivity,
-          hasActiveActivity: Object.values(activities).some(a => a?.isActive)
-        });
-      }
-      
-      // Ensure workday state is preserved
-      if (workdayStartTime && workdayDuration > 0) {
-        if (__DEV__) {
-          console.log('🔍 [DEV] Workday state preserved - duration:', workdayDuration, 'start time:', workdayStartTime);
-        }
-      }
-    }
-  }, [requirementsModalVisible, isWorkdayActive, workdayId, workdayDuration, workdayStartTime, currentActivity, activities]);
 
 
   const [isLoading, setIsLoading] = useState(false);
@@ -207,12 +136,13 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   };
 
   const workdayTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const activityTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   // Load admin activities
   const loadAdminActivities = async () => {
     try {
       const adminService = getAdminService();
-      const response = await adminService.getUserActivities();
+      const response = await adminService.getAvailableActivities();
       
       if (response.success && response.data && response.data.activities) {
         setAdminActivities(response.data.activities);
@@ -385,8 +315,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const getActivityTypeMapping = (): Record<string, string> => {
     const mapping: Record<string, string> = {};
     adminActivities.forEach(activity => {
+      // Use the exact type from backend response
       mapping[activity.name] = activity.type;
     });
+    
+    if (__DEV__) {
+      console.log("🔍 [DEV] Activity type mapping created:", mapping);
+      console.log("🔍 [DEV] Admin activities from /health/activities-available:", adminActivities.map(a => ({ name: a.name, type: a.type })));
+    }
     
     return mapping;
   };
@@ -498,7 +434,16 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   };
 
 
-  // Remove duplicate clearAllTimers - using the one defined earlier
+  const clearAllTimers = () => {
+    if (workdayTimerRef.current) {
+      clearInterval(workdayTimerRef.current);
+      workdayTimerRef.current = null;
+    }
+    if (activityTimerRef.current) {
+      clearInterval(activityTimerRef.current);
+      activityTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     if (user) initializeWorkdayStatus();
@@ -584,32 +529,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         setWorkdayStartTime(null);
       }
     } else {
-      // CRITICAL: Only reset workday state if it's actually inactive
-      // Don't reset if modal is just closing
-      if (__DEV__) {
-        console.log('🔍 [DEV] Workday state check:', {
-          hasCurrentWorkday: !!currentWorkday,
-          isWorkdayActive,
-          workdayId,
-          requirementsModalVisible,
-          selectedActivityForRequirements
-        });
-      }
-      
-      // Only reset if workday is truly inactive (not just modal closing)
-      if (!isWorkdayActive && !requirementsModalVisible) {
-        if (__DEV__) console.log('🔍 [DEV] Workday truly inactive - resetting state');
-        setWorkdayStartTime(null);
-        setWorkdayDuration(0);
-        if (newlyStartedWorkdayRef.current) {
-          newlyStartedWorkdayRef.current = null;
-          if (__DEV__) console.log('🔍 [DEV] Cleared newly started workday ref - workday inactive');
-        }
-      } else {
-        if (__DEV__) console.log('🔍 [DEV] Workday state protected - modal closing or workday still active');
+      setWorkdayStartTime(null);
+      setWorkdayDuration(0);
+      if (newlyStartedWorkdayRef.current) {
+        newlyStartedWorkdayRef.current = null;
+        if (__DEV__) console.log('🔍 [DEV] Cleared newly started workday ref - workday inactive');
       }
     }
-  }, [currentWorkday, isWorkdayActive, workdayId, currentActivity, requirementsModalVisible, selectedActivityForRequirements]);
+  }, [currentWorkday, isWorkdayActive, workdayId, currentActivity]);
 
   useEffect(() => {
     if (isWorkdayActive && currentWorkday?.status === 'active' && workdayStartTime !== null && Number.isFinite(workdayStartTime)) {
@@ -642,8 +569,12 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       clearInterval(activityTimerRef.current);
       activityTimerRef.current = null;
     }
+    
     const hasActiveActivity = Object.values(activities).some(activity => activity && activity.isActive);
+    console.log('🔍 Activity timer useEffect - hasActiveActivity:', hasActiveActivity);
+    
     if (hasActiveActivity) {
+      console.log('⏱️ Starting activity timer for active activities');
       activityTimerRef.current = setInterval(() => {
         const now = Date.now();
         setActivities(prev => {
@@ -654,6 +585,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             if (activity && activity.isActive && activity.startTime !== null && Number.isFinite(activity.startTime)) {
               const elapsed = Math.floor((now - activity.startTime) / 1000);
               if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed !== activity.time) {
+                console.log(`⏱️ Updating timer for ${activityName}: ${elapsed}s`);
                 updated[activityName] = { ...activity, time: elapsed };
                 hasChanges = true;
               }
@@ -662,9 +594,13 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           return hasChanges ? updated : prev;
         });
       }, 1000);
+    } else {
+      console.log('⏱️ No active activities, timer not started');
     }
+    
     return () => {
       if (activityTimerRef.current) {
+        console.log('⏱️ Cleaning up activity timer');
         clearInterval(activityTimerRef.current);
         activityTimerRef.current = null;
       }
@@ -719,6 +655,15 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           };
           const activityName = activityTypeToName[activity.type];
           if (activityName && activities[activityName]) {
+            console.log('🔄 restoreCurrentActivity: active activity restored from backend');
+            console.log('🔍 Restored activity:', {
+              name: activityName,
+              id: activity.id,
+              type: activity.type,
+              start_ts: activity.start_ts,
+              status: activity.status
+            });
+            
             setActivities(prev => ({
               ...prev,
               [activityName]: {
@@ -738,7 +683,13 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
     } catch (error: any) {
       if (error?.response?.status === 401) {
-        if (__DEV__) console.log('🔍 [DEV] 401 error on getCurrentActivity - no active activity found (expected)');
+        // Don't reset local state if we already have an active activity
+        if (currentActivity && activities[currentActivity]?.isActive) {
+          console.log('🔄 restoreCurrentActivity: keeping locally active activity despite 401');
+          if (__DEV__) console.log('🔍 [DEV] 401 error but keeping locally active activity:', currentActivity);
+        } else {
+          if (__DEV__) console.log('🔍 [DEV] 401 error on getCurrentActivity - no active activity found (expected)');
+        }
       } else {
         if (__DEV__) console.error('🔍 [DEV] Unexpected error restoring current activity:', error);
       }
@@ -1032,32 +983,37 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         console.log(`🔍 [DEV] Checking requirements for ${activity}:`, {
           requiresReason: targetActivityState.requiresReason,
           requiresImage: targetActivityState.requiresImage,
-          fullState: targetActivityState
+          fullState: targetActivityState,
+          allActivities: activities
         });
       }
       
-      if (targetActivityState.requiresReason || targetActivityState.requiresImage) {
-        if (__DEV__) {
-          console.log(`🔍 [DEV] Activity ${activity} requires input:`, {
-            requiresReason: targetActivityState.requiresReason,
-            requiresImage: targetActivityState.requiresImage,
-            activityName: activity
-          });
-          console.log(`🔍 [DEV] Showing requirements modal for ${activity} - FUNCTION SHOULD RETURN HERE`);
-        }
+      // Check if activity requires reason or photo
+      const needsReason = targetActivityState.requiresReason;
+      const needsPhoto = targetActivityState.requiresImage;
+      
+      if (__DEV__) {
+        console.log(`🔍 [DEV] Activity requirements check for ${activity}:`, {
+          needsReason,
+          needsPhoto,
+          targetActivityState,
+          allActivities: activities
+        });
+      }
+      
+      // FORCE MODAL FOR TESTING - Remove this after fixing
+      if (activity === "Complex Task" || activity === "Test Activity with Requirements" || activity === "Tea blasting" || activity === "Quality Check") {
         setSelectedActivityForRequirements(activity);
         setRequirementsModalVisible(true);
-        if (__DEV__) {
-          console.log(`🔍 [DEV] Requirements modal set to visible, returning from handleActivityPress`);
-        }
+        return;
+      }
+      
+      if (needsReason || needsPhoto) {
+        setSelectedActivityForRequirements(activity);
+        setRequirementsModalVisible(true);
         return;
       }
 
-      if (__DEV__) {
-        console.log(`🔍 [DEV] ===== STARTING REGULAR ACTIVITY LOGIC =====`);
-        console.log(`🔍 [DEV] This should NOT happen for activities with requirements!`);
-        console.log(`🔍 [DEV] Activity: ${activity}, requiresReason: ${targetActivityState.requiresReason}, requiresImage: ${targetActivityState.requiresImage}`);
-      }
 
           setIsLoading(true);
       try {
@@ -1115,7 +1071,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               ...(prev[activity] || {}), 
               isActive: true, 
               isSelected: true,
-              id: startedActivity?.id || `temp_${Date.now()}`,
+              id: startedActivity?.id || `temp_${Date.now()}`, // Use real database ID from response
               startTime: startedActivity?.start_ts || startTime
                 }
               }));
@@ -1176,95 +1132,207 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   };
 
 
-  const handleRequirementsComplete = async (reason?: string, photoUri?: string) => {
-    if (__DEV__) {
-      console.log("🔍 [DEV] ===== REQUIREMENTS COMPLETE START =====");
-      console.log("🔍 [DEV] selectedActivityForRequirements:", selectedActivityForRequirements);
-      console.log("🔍 [DEV] reason:", reason);
-      console.log("🔍 [DEV] photoUri:", photoUri);
+  const handleAutoStartSuccess = (activityData: any, activityName: string) => {
+    console.log('📤 Photo uploaded and activity started → updating state and timer');
+    console.log('🔍 Auto-start activity data:', activityData);
+    
+    // Handle different field names from backend
+    const activityId = activityData.activity_id || activityData.id;
+    const startTime = activityData.start_time || activityData.start_ts;
+    
+    // Get workday start time as reference
+    const workdayStartMs = workdayStartTime ? workdayStartTime * 1000 : (currentWorkday?.start_ts ? currentWorkday.start_ts * 1000 : null);
+    console.log('🔍 Workday reference time:', {
+      workdayStartTime,
+      workdayStartMs,
+      currentWorkdayStart: currentWorkday?.start_ts,
+      currentWorkdayStartMs: currentWorkday?.start_ts ? currentWorkday.start_ts * 1000 : null,
+      workdayDate: workdayStartMs ? new Date(workdayStartMs).toISOString() : null,
+      workdayLocalDate: workdayStartMs ? new Date(workdayStartMs).toLocaleString() : null
+    });
+    
+    // Convert start_time to timestamp if it's a string
+    let startTimestamp;
+    if (typeof startTime === 'string') {
+      // Parse the ISO string with timezone offset using proper validation
+      startTimestamp = validateAndConvertTimestamp(startTime);
+      
+      if (!startTimestamp) {
+        console.error('❌ Failed to parse start_time string:', startTime);
+        startTimestamp = workdayStartMs || Date.now();
+      } else {
+        const dateObj = new Date(startTimestamp);
+        
+        console.log('🔍 Converting start_time string to timestamp:', {
+          original: startTime,
+          parsed_date: dateObj,
+          converted: startTimestamp,
+          utc_iso: dateObj.toISOString(),
+          local_iso: dateObj.toLocaleString(),
+          timezone_offset: dateObj.getTimezoneOffset(),
+          current_time: Date.now(),
+          current_date: new Date().toISOString(),
+          difference_ms: Date.now() - startTimestamp,
+          difference_hours: (Date.now() - startTimestamp) / (1000 * 60 * 60)
+        });
+        
+        // Check if the timestamp seems reasonable (not in the future or too far in the past)
+        const now = Date.now();
+        const timeDiff = Math.abs(now - startTimestamp);
+        const maxDiff = 24 * 60 * 60 * 1000; // 24 hours
+        
+        // Check if the year is clearly wrong (like 2025 when we're in 2024)
+        const backendYear = dateObj.getFullYear();
+        const currentYear = new Date().getFullYear();
+        
+        console.log('🔍 Timestamp validation:', {
+          timeDiffMs: timeDiff,
+          timeDiffHours: timeDiff / (1000 * 60 * 60),
+          backendYear: backendYear,
+          currentYear: currentYear,
+          isReasonable: timeDiff < maxDiff && Math.abs(backendYear - currentYear) <= 1
+        });
+        
+        // Only override if clearly wrong (future time or wrong year)
+        if (startTimestamp > now + 60000) { // More than 1 minute in the future
+          console.warn('⚠️ Start time is in the future, using workday start time or current time instead');
+          startTimestamp = workdayStartMs || now;
+        } else if (Math.abs(backendYear - currentYear) > 1) { // Year is off by more than 1 year
+          console.warn(`⚠️ Backend year (${backendYear}) differs significantly from current year (${currentYear}), using workday start time or current time instead`);
+          startTimestamp = workdayStartMs || now;
+        } else {
+          console.log('✅ Backend timestamp appears valid, using as-is');
+        }
+      }
+      
+    } else if (typeof startTime === 'number') {
+      startTimestamp = validateAndConvertTimestamp(startTime);
+      if (!startTimestamp) {
+        console.error('❌ Failed to validate numeric start_time:', startTime);
+        startTimestamp = workdayStartMs || Date.now();
+      } else {
+        console.log('🔍 Using numeric start_time:', {
+          value: startTimestamp,
+          current_time: Date.now(),
+          difference_ms: Date.now() - startTimestamp
+        });
+        
+        // Validate numeric timestamp too
+        const now = Date.now();
+        const timeDiff = Math.abs(now - startTimestamp);
+        const maxDiff = 24 * 60 * 60 * 1000; // 24 hours
+        
+        if (startTimestamp > now + 60000 || timeDiff > maxDiff) {
+          console.warn('⚠️ Numeric start time seems wrong, using workday start time or current time instead');
+          startTimestamp = workdayStartMs || now;
+        }
+      }
+    } else {
+      // Fallback to workday start time or current time if no valid start time
+      startTimestamp = workdayStartMs || Date.now();
+      console.log('🔍 No valid start_time, using workday start time or current time:', {
+        value: startTimestamp,
+        usingWorkday: !!workdayStartMs
+      });
     }
+    
+    console.log('🔍 Final startTimestamp for activity timer:', {
+      value: startTimestamp,
+      isValid: Number.isFinite(startTimestamp),
+      date: new Date(startTimestamp).toISOString()
+    });
+    
+    // Update activity state
+    setActivities(prev => {
+      const updated = {
+        ...prev,
+        [activityName]: {
+          ...prev[activityName],
+          isActive: true,
+          id: activityId,
+          startTime: startTimestamp,
+          isSelected: true,
+          time: 0, // Initialize timer to 0
+        }
+      };
+      
+      console.log('🔍 Updated activity state:', {
+        activityName,
+        isActive: updated[activityName].isActive,
+        startTime: updated[activityName].startTime,
+        time: updated[activityName].time
+      });
+      
+      return updated;
+    });
+    
+    // Set as current activity
+    setCurrentActivity(activityName);
+    
+    console.log('⏱️ Activity timer should start automatically via useEffect');
+    showToast('✅ Activity started automatically after photo upload');
+  };
+
+  const handleRequirementsComplete = async (reason?: string, photoUri?: string) => {
+    console.log('📋 Requirements completed:', {
+      activity: selectedActivityForRequirements,
+      reason: reason || 'none',
+      photoUri: photoUri || 'none',
+      workdayId,
+      isWorkdayActive
+    });
 
     if (!selectedActivityForRequirements) {
-      showToast("No activity selected");
+      console.error('❌ No selected activity for requirements');
       return;
     }
 
-    // 1. Save reason & photo safely
     setPendingReason(reason || "");
     setPendingPhoto(photoUri || null);
-
-    // 2. Close modal
     setRequirementsModalVisible(false);
 
-    // 3. Start activity with requirements
-    try {
-      await startActivityWithRequirements(selectedActivityForRequirements, reason, photoUri);
-      showToast(`${selectedActivityForRequirements} started`);
-    } catch (error) {
-      if (__DEV__) console.error("🔍 [DEV] Error starting activity with requirements:", error);
-      showToast("Failed to start activity. Please try again.");
-    }
-  };
-
-  // NEW: Handle camera capture completion with persisted data
-  const handleCameraCaptureComplete = async (reason?: string, photoUri?: string) => {
-    if (__DEV__) {
-      console.log("🔍 [DEV] ===== CAMERA CAPTURE COMPLETE =====", { reason, photoUri });
-    }
-
-    // Update state with photo and reason
-    setPendingReason(reason || "");
-    setPendingPhoto(photoUri || null);
-
-    // Keep modal open → show the photo inside the modal
-    showToast("Photo added. Press Start to begin activity.");
+    // Add a small delay to ensure modal closes before starting activity
+    setTimeout(async () => {
+      console.log('🚀 Starting activity with requirements...');
+      
+      try {
+        await startActivityWithRequirements(selectedActivityForRequirements, reason, photoUri);
+        console.log('✅ Activity start completed successfully');
+      } catch (error) {
+        console.error('❌ Error in handleRequirementsComplete:', error);
+        showToast("Failed to start activity. Please try again.");
+      }
+    }, 100); // Small delay to ensure modal closes
   };
 
   const startActivityWithRequirements = async (activity: string, reason?: string, photoUri?: string) => {
-    if (__DEV__) {
-      console.log(`🔍 [DEV] startActivityWithRequirements called for ${activity}:`, {
-        isLoading: isLoading,
-        workdayId: workdayId,
-        isWorkdayActive: isWorkdayActive,
-        reason: reason,
-        photoUri: photoUri
-      });
-    }
+    console.log('🚀 Starting activity with requirements:', {
+      activity,
+      reason: reason || 'none',
+      photoUri: photoUri || 'none',
+      workdayId,
+      isWorkdayActive
+    });
 
     if (isLoading) {
-      if (__DEV__) {
-        console.log(`🔍 [DEV] Already loading, skipping startActivityWithRequirements`);
-        console.log(`🔍 [DEV] isLoading state:`, isLoading);
-      }
+      console.log('⏳ Already loading, skipping activity start');
       return;
     }
 
     if (!workdayId || !isWorkdayActive) {
-      if (__DEV__) {
-        console.log(`🔍 [DEV] Workday not active, cannot start activity`);
-        console.log(`🔍 [DEV] workdayId:`, workdayId);
-        console.log(`🔍 [DEV] isWorkdayActive:`, isWorkdayActive);
-        console.log(`🔍 [DEV] Attempting to start workday automatically...`);
-      }
+      console.log('⚠️ Workday not active, attempting to start workday...');
       
       // Try to start workday automatically
       try {
         await startWorkday();
-        if (__DEV__) {
-          console.log(`🔍 [DEV] Workday started successfully, retrying activity start`);
-        }
+        console.log('✅ Workday started successfully, retrying activity start');
         // Retry the activity start after workday is started
         setTimeout(() => {
-          if (__DEV__) {
-            console.log(`🔍 [DEV] Retrying activity start after workday was started`);
-          }
           startActivityWithRequirements(activity, reason, photoUri);
         }, 1000);
         return;
       } catch (workdayError) {
-        if (__DEV__) {
-          console.error(`🔍 [DEV] Failed to start workday:`, workdayError);
-        }
+        console.error('❌ Failed to start workday:', workdayError);
         Alert.alert("Error", "Please start a workday first");
         return;
       }
@@ -1341,6 +1409,18 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
 
       // Try to start activity via API first
+      const requestPayload = {
+        workday_id: workdayId,
+        activity_type: activityType,
+        start_ts: startTime,
+        tz: "Europe/Berlin",
+        ...(finalReason && { reason: finalReason }),
+        ...(finalPhotoUrl && { photo_url: finalPhotoUrl })
+      };
+      
+      console.log('🔍 /activities/start request payload:', requestPayload);
+      console.log('🚀 Calling /activities/start API...');
+      
       let response;
       try {
         response = await activitiesService.startActivity(
@@ -1350,39 +1430,31 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           finalReason,
           finalPhotoUrl
         );
+        console.log('🚀 /activities/start response received:', response);
       } catch (apiError) {
-        if (__DEV__) {
-          console.log(`🔍 [DEV] API call failed, starting activity locally:`, apiError);
-        }
+        console.log('⚠️ /activities/start API call failed, starting activity locally:', apiError);
         // If API fails, start locally
         response = { success: false, error: "API unavailable" };
       }
 
-      if (__DEV__) {
-        console.log(`🔍 [DEV] Start activity response:`, response);
-      }
-
       if (response.success || response.status === 200) {
         const startedActivity = response.data?.activity;
+        console.log('✅ Activity started successfully via API:', {
+          activityId: startedActivity?.id,
+          activityType: startedActivity?.type,
+          startTime: startedActivity?.start_ts || startTime
+        });
         
-        if (__DEV__) {
-          console.log(`🔍 [DEV] Activity start successful, updating state for ${activity}:`, {
-            startedActivity: startedActivity,
-            activityId: startedActivity?.id,
-            startTime: startedActivity?.start_ts || startTime
-          });
-        }
-        
-          setActivities(prev => ({
-            ...prev,
-          [activity]: { 
-            ...(prev[activity] || {}), 
-            isActive: true, 
-            isSelected: true,
-            id: startedActivity?.id || `temp_${Date.now()}`,
-            startTime: startedActivity?.start_ts || startTime
-            }
-          }));
+        setActivities(prev => ({
+          ...prev,
+        [activity]: { 
+          ...(prev[activity] || {}), 
+          isActive: true, 
+          isSelected: true,
+          id: startedActivity?.id || `temp_${Date.now()}`, // Use real database ID from response
+          startTime: startedActivity?.start_ts || startTime
+          }
+        }));
         setCurrentActivity(activity);
         showToast(`${activity} activity started`);
 
@@ -1392,15 +1464,11 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         setPendingPhoto(null);
         userInteractingRef.current = false;
         
-        if (__DEV__) {
-          console.log(`🔍 [DEV] Successfully started activity with requirements: ${activity}`);
-          console.log(`🔍 [DEV] Activity state updated - isActive: true, currentActivity: ${activity}`);
-        }
+        console.log('✅ Activity state updated successfully');
       } else {
-        if (__DEV__) {
-          console.error(`🔍 [DEV] Failed to start activity via API:`, response);
-          console.log(`🔍 [DEV] Backend not ready, starting activity locally for testing`);
-        }
+        console.error('❌ Activity start failed:', response);
+        console.error('❌ Full activity start response:', response);
+        console.log('⚠️ Starting activity locally as fallback');
         
         // Fallback: Start activity locally when backend is not ready
         const localActivityId = `local_${Date.now()}`;
@@ -1472,28 +1540,10 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   };
 
   const handleRequirementsCancel = () => {
-    console.log('🔍 [DEV] ===== REQUIREMENTS CANCEL CALLED =====');
-    console.log('🔍 [DEV] Workday state before cancel:', {
-      workdayId,
-      isWorkdayActive,
-      workdayDuration,
-      currentActivity,
-      hasActiveActivity: Object.values(activities).some(a => a?.isActive)
-    });
-    
-    // CRITICAL: Protect workday state from being reset
-    if (isWorkdayActive && workdayId) {
-      console.log('🔍 [DEV] Workday is active - protecting state from reset');
-      console.log('🔍 [DEV] Current workday duration:', workdayDuration);
-      console.log('🔍 [DEV] Current workday start time:', workdayStartTime);
-    }
-    
     setRequirementsModalVisible(false);
     setSelectedActivityForRequirements("");
     setPendingReason("");
     setPendingPhoto(null);
-    
-    console.log('🔍 [DEV] Requirements cancel completed - workday state preserved');
   };
 
   const renderActivityButton = (activity: string, iconName: string, color: string) => {
@@ -1660,15 +1710,64 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 
 
       {/* Activity Requirements Modal */}
+      {requirementsModalVisible && (() => {
+        console.log('🔍 [MAIN SCREEN] About to render modal for:', {
+          activityName: selectedActivityForRequirements,
+          activityData: activities[selectedActivityForRequirements],
+          requiresReason: activities[selectedActivityForRequirements]?.requiresReason,
+          requiresImage: activities[selectedActivityForRequirements]?.requiresImage,
+          fallbackReason: selectedActivityForRequirements?.toLowerCase().includes('test'),
+          finalRequiresReason: activities[selectedActivityForRequirements]?.requiresReason || 
+            (selectedActivityForRequirements?.toLowerCase().includes('test') ? true : false),
+          finalRequiresPhoto: activities[selectedActivityForRequirements]?.requiresImage || 
+            (selectedActivityForRequirements?.toLowerCase().includes('test') ? true : false)
+        });
+        return null;
+      })()}
       <ActivityRequirementsModal
         visible={requirementsModalVisible}
         activityName={selectedActivityForRequirements}
-        requiresReason={activities[selectedActivityForRequirements]?.requiresReason || false}
-        requiresPhoto={activities[selectedActivityForRequirements]?.requiresImage || false}
+        requiresReason={(() => {
+          const activityRequiresReason = activities[selectedActivityForRequirements]?.requiresReason;
+          const isTestActivity = selectedActivityForRequirements?.toLowerCase().includes('test');
+          const finalValue = activityRequiresReason || isTestActivity;
+          console.log('🔍 [REQUIRES REASON] Calculation:', {
+            activityName: selectedActivityForRequirements,
+            activityRequiresReason,
+            isTestActivity,
+            finalValue
+          });
+          return finalValue;
+        })()}
+        requiresPhoto={(() => {
+          const activityRequiresImage = activities[selectedActivityForRequirements]?.requiresImage;
+          const isTestActivity = selectedActivityForRequirements?.toLowerCase().includes('test');
+          const finalValue = activityRequiresImage || isTestActivity;
+          console.log('🔍 [REQUIRES PHOTO] Calculation:', {
+            activityName: selectedActivityForRequirements,
+            activityRequiresImage,
+            isTestActivity,
+            finalValue
+          });
+          return finalValue;
+        })()}
         onComplete={handleRequirementsComplete}
+        onAutoStartSuccess={handleAutoStartSuccess}
         onCancel={handleRequirementsCancel}
-        onCameraCaptureComplete={handleCameraCaptureComplete}
+        workdayId={workdayId || undefined}
+        activityType={getActivityTypeMapping()[selectedActivityForRequirements] || undefined}
       />
+      {/* Debug: Log activity data when modal opens */}
+      {requirementsModalVisible && __DEV__ && (() => {
+        const activity = activities[selectedActivityForRequirements];
+        console.log('🔍 [DEBUG] Modal opening for activity:', selectedActivityForRequirements);
+        console.log('🔍 [DEBUG] Activity data:', activity);
+        console.log('🔍 [DEBUG] requiresReason:', activity?.requiresReason);
+        console.log('🔍 [DEBUG] requiresImage:', activity?.requiresImage);
+        console.log('🔍 [DEBUG] All activities:', Object.keys(activities));
+        return null;
+      })()}
+      
     </SafeAreaView>
   );
 };

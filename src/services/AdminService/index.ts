@@ -55,6 +55,35 @@ class AdminService {
     this.axiosInstance = axiosInstance;
   }
 
+  // Get available activities from backend
+  async getAvailableActivities(): Promise<ApiResponse<{ activities: AdminActivity[] }>> {
+    try {
+      console.log("🔍 [DEV] Getting available activities from /health/activities-available");
+      const response = await this.axiosInstance.get("/health/activities-available");
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Get available activities error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to get available activities";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
+  }
+
   // Admin Authentication
   async adminLogin(credentials: AdminLoginRequest): Promise<ApiResponse<AdminLoginResponse>> {
     try {

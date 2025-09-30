@@ -11,10 +11,9 @@ import {
 } from 'react-native';
 import { Icon } from '@rneui/themed';
 import * as ImagePicker from 'expo-image-picker';
-import * as FileSystem from 'expo-file-system';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { horizontalScale, verticalScale, moderateScale } from '@/utils/scaleUtils';
 import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, WHITE, LIGHT_GRAY } from '@/constants/colors';
+import { epochToBerlinDateTime, validateAndConvertTimestamp } from '@/utils/timeUtils';
 import { getUploadsService } from '@/services/Uploads';
 import { getPhotoDatabaseService } from '@/services/PhotoDatabase';
 
@@ -25,17 +24,16 @@ const showToast = (message: string) => {
   // For now, we'll just log it
 };
 
-// Constants for data persistence
-const PENDING_KEY = 'pending_activity_v1';
-
 interface ActivityRequirementsModalProps {
   visible: boolean;
   activityName: string;
   requiresReason: boolean;
   requiresPhoto: boolean;
   onComplete: (reason?: string, photoUri?: string) => void;
+  onAutoStartSuccess: (activityData: any, activityName: string) => void;
   onCancel: () => void;
-  onCameraCaptureComplete?: (reason?: string, photoUri?: string) => void;
+  workdayId?: string;
+  activityType?: string;
 }
 
 const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
@@ -44,16 +42,25 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
   requiresReason,
   requiresPhoto,
   onComplete,
+  onAutoStartSuccess,
   onCancel,
-  onCameraCaptureComplete,
+  workdayId,
+  activityType,
 }) => {
+  // Direct logging of props when component receives them
+  console.log('🔍 [MODAL PROPS] ActivityRequirementsModal received props:', {
+    visible,
+    activityName,
+    requiresReason,
+    requiresPhoto,
+    workdayId,
+    activityType
+  });
   const [reason, setReason] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
-  const [cameraActive, setCameraActive] = useState(false);
-  const [modalMounted, setModalMounted] = useState(false);
 
   // Debug state changes
   React.useEffect(() => {
@@ -65,280 +72,256 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
     });
   }, [photoUri, uploadedPhotoUrl, isUploading, isLoading]);
 
-  const uploadPhoto = async (asset: any) => {
-    try {
-      console.log('🔍 [DEV] uploadPhoto called with asset:', {
-        uri: asset.uri,
-        type: asset.type,
-        fileSize: asset.fileSize
+  // Debug button states
+  React.useEffect(() => {
+    if (visible && __DEV__) {
+      console.log(`🔍 [DEV] Button states for ${activityName}:`, {
+        cameraButtonDisabled: isLoading || isUploading,
+        galleryButtonDisabled: isLoading || isUploading,
+        isLoading,
+        isUploading,
+        requiresPhoto,
+        requiresReason
       });
-      
-      setIsUploading(true);
-      
-      // Create file object for upload
-      const file = {
-        uri: asset.uri,
-        type: asset.type || 'image/jpeg',
-        name: `photo_${Date.now()}.jpg`,
-        size: asset.fileSize || 0,
-      };
-
-      console.log('🔍 [DEV] Created file object:', file);
-
-      try {
-        const uploadsService = getUploadsService();
-        console.log('🔍 [DEV] Got uploads service, calling uploadPhoto...');
-        const response = await uploadsService.uploadPhoto(file, 'notify');
-
-        console.log('🔍 [DEV] Upload response:', response);
-
-        if (response.success && response.data) {
-          setUploadedPhotoUrl(response.data.photo_url);
-          console.log('🔍 [DEV] Photo uploaded successfully:', response.data.photo_url);
-        } else {
-          console.error('🔍 [DEV] Photo upload failed:', response.error);
-          // Use local URI as fallback
-          setUploadedPhotoUrl(asset.uri);
-          console.log('🔍 [DEV] Using local URI as fallback:', asset.uri);
-        }
-      } catch (serviceError) {
-        console.error('🔍 [DEV] Upload service error:', serviceError);
-        // Use local URI as fallback when service is not available
-        setUploadedPhotoUrl(asset.uri);
-        console.log('🔍 [DEV] Upload service not available, using local URI:', asset.uri);
-      }
-    } catch (error) {
-      console.error('🔍 [DEV] Error uploading photo:', error);
-      Alert.alert('Upload Error', 'Failed to upload photo. Please try again.');
-      setPhotoUri(null);
-      setUploadedPhotoUrl(null);
-    } finally {
-      setIsUploading(false);
-      console.log('🔍 [DEV] Upload process completed, isUploading set to false');
     }
-  };
+  }, [visible, activityName, isLoading, isUploading, requiresPhoto, requiresReason]);
+
 
   const handleCameraCapture = async () => {
     try {
-      console.log('🔍 [DEV] ===== CAMERA CAPTURE STARTED (YOUR APPROACH) =====');
-      console.log('🔍 [DEV] Modal state before camera:', {
-        visible,
-        activityName,
-        reason,
-        isLoading,
-        isUploading
-      });
+      console.log('📸 Starting camera capture...');
       
-      // Set camera active before launch
-      setCameraActive(true);
-      console.log('🔍 [DEV] Camera active state set to true');
-      
-      // 1) Persist minimal info BEFORE camera
-      const pendingData = {
-        activityName,
-        reason,
-        ts: Date.now()
-      };
-      await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pendingData));
-      console.log('🔍 [DEV] Data persisted to AsyncStorage:', pendingData);
-
-      // 2) Close modal (avoid in-memory loss during external camera)
-      console.log('🔍 [DEV] Closing modal to prevent memory loss...');
-      onCancel(); // This will close the modal
-
-      // 3) Ensure permission then launch
+      // Request camera permissions
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
-      console.log('🔍 [DEV] Camera permission request result:', status);
       
       if (status !== 'granted') {
-        console.log('🔍 [DEV] Camera permission denied');
+        console.log('❌ Camera permission denied');
         Alert.alert('Permission Required', 'Camera permission is required to capture photos. Please enable camera access in your device settings.');
         return;
       }
 
-      console.log('🔍 [DEV] Camera permission granted, launching camera...');
+      console.log('📸 Camera permission granted, launching camera...');
       const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: 'images',
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: false,
         quality: 0.7,
         base64: false,
         exif: false,
       });
 
-      console.log('🔍 [DEV] Camera result:', {
-        canceled: result.canceled,
-        hasAssets: result.assets && result.assets.length > 0,
-        assetUri: result.assets?.[0]?.uri
-      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        console.log('📸 Photo captured successfully:', asset.uri);
+        
+        // Set the photo URI immediately for preview
+        setPhotoUri(asset.uri);
+        
+        // Upload photo first, then start activity
+        await uploadPhoto(asset.uri);
+      } else {
+        console.log('📸 Camera capture was canceled');
+      }
+    } catch (error) {
+      console.error('❌ Error capturing photo:', error);
+      Alert.alert('Camera Error', 'Failed to capture photo. Please try again.');
+    }
+  };
 
-      if (result.canceled || !result.assets || result.assets.length === 0) {
-        console.log('🔍 [DEV] Camera capture was canceled');
-        // User cancelled -> reopen modal
-        // Note: We can't reopen modal from here since we're outside the component
-        // The parent component should handle this
+  const uploadPhoto = async (photoUri: string) => {
+    try {
+      console.log('📤 Starting photo upload...');
+      console.log('📤 Upload context:', {
+        workdayId,
+        activityType,
+        reason: reason || 'none',
+        photoUri
+      });
+      setIsUploading(true);
+      
+      // Get current workday ID and activity type from props
+      if (!workdayId || !activityType) {
+        console.error('❌ Missing workdayId or activityType for upload');
+        showToast('Missing required data for upload');
         return;
       }
-
-      const asset = result.assets[0];
-      console.log('🔍 [DEV] Photo captured successfully:', asset.uri);
-
-      // 4) Use the original URI (simplified approach for now)
-      const dest = asset.uri;
-      console.log('🔍 [DEV] Using original photo URI:', dest);
-
-      // 5) Store final pending with photoUri
-      const raw = await AsyncStorage.getItem(PENDING_KEY);
-      const pending = raw ? JSON.parse(raw) : {};
-      pending.photoUri = dest;
-      await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pending));
-      console.log('🔍 [DEV] Updated pending data with photoUri:', pending);
-
-      // 6) Reopen modal and populate UI from persisted data
-      // Use the new callback to reopen modal with persisted data
-      if (onCameraCaptureComplete) {
-        console.log('🔍 [DEV] Triggering modal reopen with persisted data');
-        onCameraCaptureComplete(pending.reason, pending.photoUri);
-      } else if (onComplete) {
-        console.log('🔍 [DEV] Fallback: Using onComplete for modal reopen');
-        onComplete(pending.reason, pending.photoUri);
+      
+      // Build FormData
+      const formData = new FormData();
+      formData.append('file', {
+        uri: photoUri,
+        name: `photo_${Date.now()}.jpg`,
+        type: 'image/jpeg'
+      } as any);
+      formData.append('workday_id', workdayId);
+      formData.append('activity_type', activityType);
+      formData.append('context', 'activity_requirement');
+      formData.append('auto_start', 'true');
+      
+      if (reason) {
+        formData.append('reason', reason);
       }
-
+      
+      console.log('🔍 FormData contents:', {
+        workday_id: workdayId,
+        activity_type: activityType,
+        context: 'activity_requirement',
+        auto_start: 'true',
+        reason: reason || 'not provided',
+        file: {
+          uri: photoUri,
+          name: `photo_${Date.now()}.jpg`,
+          type: 'image/jpeg'
+        }
+      });
+      
+      // Get auth token
+      const { secureTokenStorage } = await import('@/utils/secureStorage');
+      const token = await secureTokenStorage.getAccessToken();
+      
+      console.log('📤 Calling /uploads/photo API...');
+      
+      // Call API
+      const response = await fetch('http://192.168.178.157:8000/uploads/photo', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        },
+        body: formData
+      });
+      
+      console.log('📤 /uploads/photo response received, status:', response.status);
+      const responseData = await response.json();
+      console.log('📤 /uploads/photo response data:', responseData);
+      
+      // Check for successful upload response
+      if (responseData.success) {
+        console.log("📤 Upload response:", responseData);
+        
+        // Check if auto-start was successful
+        if (responseData.data?.activity && responseData.data.activity.status === 'active') {
+          const activity = responseData.data.activity;
+          const photoUrl = responseData.data.activity.photo_url || responseData.data.upload?.photo_url;
+          
+          console.log("✅ Activity auto-started:", responseData.data.activity);
+          console.log('⚡ Activity details:', {
+            id: activity.activity_id || activity.id,
+            type: activity.type,
+            start_time: activity.start_time,
+            status: activity.status
+          });
+          
+          setUploadedPhotoUrl(photoUrl);
+          
+          // Call the auto-start success handler to update state and start timer
+          onAutoStartSuccess(activity, activityName);
+          
+          // Show success toast with properly formatted Berlin time
+          const startTimeFormatted = epochToBerlinDateTime(validateAndConvertTimestamp(activity.start_time) || Date.now());
+          showToast(`✅ Activity started at ${startTimeFormatted}`);
+          
+          // Close modal since activity is already started
+          setTimeout(() => {
+            handleCancel();
+          }, 1500); // Give time for success toast to show
+          
+        } else if (responseData.data?.upload) {
+          // Just photo upload, no auto-start
+          console.log("✅ Photo uploaded:", responseData.data.upload);
+          const photoUrl = responseData.data.upload.photo_url;
+          
+          setUploadedPhotoUrl(photoUrl);
+          showToast('✅ Photo uploaded successfully');
+          onComplete(reason, photoUrl);
+        } else {
+          // Success but unexpected response structure
+          console.log("✅ Upload successful but unexpected response structure:", responseData);
+          showToast('✅ Upload successful');
+          onComplete(reason);
+        }
+      } else {
+        // Upload failed
+        console.error("❌ Upload failed:", responseData.message);
+        showToast(`❌ Upload failed: ${responseData.message || 'Unknown error'}`);
+      }
     } catch (error) {
-      console.error('🔍 [DEV] Error in camera capture:', error);
-      Alert.alert('Camera Error', 'Failed to capture photo. Please try again.');
+      console.error('❌ Error uploading photo:', error);
+      showToast('Upload failed, please try again');
     } finally {
-      // CRITICAL: Reset camera active state
-      setCameraActive(false);
-      console.log('🔍 [DEV] Camera active state reset to false');
+      setIsUploading(false);
     }
   };
 
   const handleImagePicker = async () => {
     try {
-      console.log('🔍 [DEV] ===== IMAGE PICKER STARTED =====');
-      console.log('🔍 [DEV] Modal state before gallery:', {
-        visible,
-        activityName,
-        isLoading,
-        isUploading
-      });
-      
-      // Set camera active for gallery too (same pattern)
-      setCameraActive(true);
-      console.log('🔍 [DEV] Camera active state set to true for gallery');
-      
-      // Persist data before gallery (same as camera)
-      const pendingData = {
-        activityName,
-        reason,
-        ts: Date.now()
-      };
-      await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pendingData));
-      console.log('🔍 [DEV] Data persisted to AsyncStorage for gallery:', pendingData);
+      console.log('📸 Starting gallery selection...');
       
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: 'images',
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: false,
         quality: 0.7,
         base64: false,
         exif: false,
       });
 
-      console.log('🔍 [DEV] Image picker result:', {
-        canceled: result.canceled,
-        hasAssets: result.assets && result.assets.length > 0,
-        assetUri: result.assets?.[0]?.uri
-      });
-
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
-        console.log('🔍 [DEV] Image selected successfully:', asset.uri);
-        
-        // Update pending data with photo URI (same as camera)
-        const raw = await AsyncStorage.getItem(PENDING_KEY);
-        const pending = raw ? JSON.parse(raw) : {};
-        pending.photoUri = asset.uri;
-        await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pending));
-        console.log('🔍 [DEV] Updated pending data with gallery photo:', pending);
+        console.log('📸 Photo selected successfully:', asset.uri);
         
         // Set the photo URI immediately for preview
         setPhotoUri(asset.uri);
         
-        // Store photo in database
-        try {
-          console.log('🔍 [DEV] Storing selected photo in database...');
-          setIsUploading(true);
-          
-          const photoDatabaseService = getPhotoDatabaseService();
-          const file = {
-            uri: asset.uri,
-            type: asset.type || 'image/jpeg',
-            name: `photo_${Date.now()}.jpg`,
-            size: asset.fileSize || 0,
-          };
-          
-          const storageResult = await photoDatabaseService.storePhotoFile(file, undefined, 'activity_requirement');
-          
-          if (storageResult.success && storageResult.data) {
-            console.log('🔍 [DEV] Photo stored in database successfully:', storageResult.data);
-            setUploadedPhotoUrl(storageResult.data.photo_url);
-            showToast('Photo selected and stored successfully!');
-          } else {
-            console.log('🔍 [DEV] Database storage failed, using local URI:', storageResult.error);
-            setUploadedPhotoUrl(asset.uri); // Fallback to local URI
-            showToast('Photo selected (stored locally)');
-          }
-        } catch (storageError) {
-          console.log('🔍 [DEV] Storage error, using local URI:', storageError);
-          setUploadedPhotoUrl(asset.uri); // Fallback to local URI
-          showToast('Photo selected (stored locally)');
-        } finally {
-          setIsUploading(false);
-        }
+        // Upload photo first, then start activity
+        await uploadPhoto(asset.uri);
       } else {
-        console.log('🔍 [DEV] Image picker was canceled or no asset');
+        console.log('📸 Gallery selection was canceled');
       }
     } catch (error) {
-      console.error('🔍 [DEV] Error picking image:', error);
+      console.error('❌ Error picking image:', error);
       Alert.alert('Error', 'Failed to pick image. Please try again.');
-    } finally {
-      // CRITICAL: Reset camera active state for gallery too
-      setCameraActive(false);
-      console.log('🔍 [DEV] Camera active state reset to false for gallery');
     }
   };
 
-  // Removed handleSubmit - using onComplete directly in button
+  const handleSubmit = () => {
+    if (requiresReason && !reason.trim()) {
+      Alert.alert('Required Field', 'Please enter a reason for this activity.');
+      return;
+    }
+
+    if (requiresPhoto && !photoUri) {
+      Alert.alert('Required Field', 'Please capture or select a photo for this activity.');
+      return;
+    }
+
+    if (isUploading) {
+      Alert.alert('Please Wait', 'Photo is still uploading. Please wait...');
+      return;
+    }
+
+    const finalPhotoUri = uploadedPhotoUrl || photoUri;
+    
+    setIsLoading(true);
+    
+    try {
+      onComplete(reason.trim() || undefined, finalPhotoUri || undefined);
+    } catch (error) {
+      console.error('🔍 [DEV] Error calling onComplete:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const handleCancel = () => {
-    console.log('🔍 [DEV] ===== MODAL CANCEL CALLED =====');
-    console.log('🔍 [DEV] Modal state before cancel:', {
-      visible,
-      activityName,
-      hasReason: !!reason,
-      hasPhoto: !!photoUri,
-      isLoading,
-      isUploading
-    });
-    
-    // Reset camera active state on cancel
-    setCameraActive(false);
-    console.log('🔍 [DEV] Camera active state reset to false on cancel');
-    
     setReason('');
     setPhotoUri(null);
     setUploadedPhotoUrl(null);
-    
-    console.log('🔍 [DEV] Calling onCancel...');
+    setIsLoading(false);
+    setIsUploading(false);
     onCancel();
-    console.log('🔍 [DEV] onCancel completed');
   };
 
 
 
-  const isSubmitDisabled = isLoading || isUploading || 
-    (requiresReason && reason.trim() === "") || 
-    (requiresPhoto && !photoUri);
+  const isSubmitDisabled = isLoading || isUploading || (requiresReason && !reason.trim()) || (requiresPhoto && !photoUri);
   
   // Debug submit button state
   React.useEffect(() => {
@@ -365,83 +348,38 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
         hasReason: !!reason,
         hasPhoto: !!photoUri,
         isUploading,
-        isLoading
-      });
-    }
-  }, [visible, activityName, requiresReason, requiresPhoto, reason, photoUri, isUploading, isLoading]);
-
-  // CRITICAL: Restore modal state after app reload/crash
-  React.useEffect(() => {
-    if (visible) {
-      console.log('🔍 [DEV] Modal became visible - checking for pending data...');
-      
-      const loadPendingData = async () => {
-        try {
-          const raw = await AsyncStorage.getItem(PENDING_KEY);
-          if (raw) {
-            const pending = JSON.parse(raw);
-            console.log('🔍 [DEV] Found pending data:', pending);
-            
-            // Restore reason if available
-            if (pending.reason) {
-              setReason(pending.reason);
-              console.log('🔍 [DEV] Restored reason:', pending.reason);
-            }
-            
-            // Restore photo if available
-            if (pending.photoUri) {
-              setPhotoUri(pending.photoUri);
-              console.log('🔍 [DEV] Restored photo URI:', pending.photoUri);
-            }
-          } else {
-            console.log('🔍 [DEV] No pending data found');
-          }
-        } catch (error) {
-          console.error('🔍 [DEV] Error loading pending data:', error);
-        }
-      };
-      
-      loadPendingData();
-    }
-  }, [visible]);
-
-  // Debug button states
-  React.useEffect(() => {
-    if (visible && __DEV__) {
-      console.log(`🔍 [DEV] Button states for ${activityName}:`, {
-        cameraButtonDisabled: isLoading || isUploading,
-        galleryButtonDisabled: isLoading || isUploading,
-        submitButtonDisabled: isSubmitDisabled,
         isLoading,
-        isUploading
+        workdayId,
+        activityType
+      });
+      console.log(`🔍 [DEV] Modal props:`, {
+        visible,
+        activityName,
+        requiresReason,
+        requiresPhoto,
+        workdayId,
+        activityType
       });
     }
-  }, [visible, activityName, isLoading, isUploading, isSubmitDisabled]);
+  }, [visible, activityName, requiresReason, requiresPhoto, reason, photoUri, isUploading, isLoading, workdayId, activityType]);
 
-  // CRITICAL: Modal mounting and unmounting protection
-  React.useEffect(() => {
-    if (visible) {
-      setModalMounted(true);
-      console.log('🔍 [DEV] Modal mounted and visible');
-    } else if (!cameraActive) {
-      setModalMounted(false);
-      console.log('🔍 [DEV] Modal unmounted (not camera active)');
-    }
-  }, [visible, cameraActive]);
-
-  // CRITICAL: Modal persistence logic
-  const shouldShowModal = visible || (cameraActive && modalMounted);
-  
-  console.log('🔍 [DEV] Modal visibility check:', {
+  // Debug render conditions
+  console.log('🔍 [MODAL RENDER] ActivityRequirementsModal render called with:', {
     visible,
-    cameraActive,
-    modalMounted,
-    shouldShowModal
+    activityName,
+    requiresReason,
+    requiresPhoto
   });
+  
+  if (visible && __DEV__) {
+    console.log(`🔍 [DEV] Modal render - requiresReason: ${requiresReason}, requiresPhoto: ${requiresPhoto}`);
+    console.log(`🔍 [DEV] Modal render - will show reason field: ${requiresReason}`);
+    console.log(`🔍 [DEV] Modal render - will show photo section: ${requiresPhoto}`);
+  }
 
   return (
     <Modal
-      visible={shouldShowModal}
+      visible={visible}
       transparent
       animationType="slide"
       onRequestClose={handleCancel}
@@ -456,91 +394,87 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
           </View>
 
           <View style={styles.content}>
+            {/* Activity Description */}
+            <View style={styles.activityInfoSection}>
+              <Text style={styles.activityNameText}>{activityName}</Text>
+              <Text style={styles.activityDescriptionText}>
+                {requiresReason && requiresPhoto 
+                  ? "Please provide a reason and photo to start this activity"
+                  : requiresReason 
+                  ? "Please provide a reason to start this activity"
+                  : "Please take a photo to start this activity"
+                }
+              </Text>
+            </View>
 
-            
+
+            {/* Reason Input Section */}
             {requiresReason && (
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Reason Required</Text>
-                <Text style={styles.sectionSubtitle}>Please provide a reason for this activity</Text>
+              <View style={styles.inputContainer}>
+                <Text style={styles.inputLabel}>Reason *</Text>
                 <TextInput
-                  style={styles.reasonInput}
-                  placeholder="Enter reason for this activity..."
+                  style={styles.textInput}
+                  placeholder="Brief reason for this activity..."
                   placeholderTextColor={MEDIUM_GRAY}
                   value={reason}
                   onChangeText={setReason}
-                  multiline
-                  numberOfLines={3}
-                  autoFocus={requiresReason && !requiresPhoto}
+                  autoFocus={true}
+                  returnKeyType="done"
                 />
               </View>
             )}
 
+            {/* Photo Section */}
             {requiresPhoto && (
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Photo Required</Text>
-                <Text style={styles.sectionSubtitle}>Please capture or select a photo</Text>
+              <View style={styles.inputContainer}>
+                <Text style={styles.inputLabel}>Photo *</Text>
                 
-                <View style={styles.photoButtonsContainer}>
-                  <TouchableOpacity
-                    style={[styles.photoButton, (isLoading || isUploading) && styles.disabledButton]}
-                    onPress={() => {
-                      console.log('🔍 [DEV] Camera button pressed');
-                      handleCameraCapture();
-                    }}
-                    disabled={isLoading || isUploading}
-                  >
-                    <Icon name="camera" type="ionicon" color={WHITE} size={moderateScale(20)} />
-                    <Text style={styles.photoButtonText}>
-                      {isUploading ? 'Uploading...' : 'Capture Photo'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.photoButton, (isLoading || isUploading) && styles.disabledButton]}
-                    onPress={() => {
-                      console.log('🔍 [DEV] Gallery button pressed');
-                      handleImagePicker();
-                    }}
-                    disabled={isLoading || isUploading}
-                  >
-                    <Icon name="image" type="ionicon" color={WHITE} size={moderateScale(20)} />
-                    <Text style={styles.photoButtonText}>
-                      {isUploading ? 'Uploading...' : 'Select Photo'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-
-                {photoUri && (
-                  <View style={styles.photoPreviewContainer}>
-                    <Image source={{ uri: photoUri }} style={styles.photoPreview} />
-                    {isUploading && (
-                      <View style={styles.uploadingOverlay}>
-                        <Text style={styles.uploadingText}>Uploading...</Text>
-                      </View>
-                    )}
-                    {uploadedPhotoUrl && !isUploading && (
-                      <View style={styles.uploadSuccessOverlay}>
-                        <Icon name="checkmark-circle" type="ionicon" color="#4CAF50" size={moderateScale(20)} />
-                        <Text style={styles.uploadSuccessText}>Stored in DB</Text>
-                      </View>
-                    )}
-                    {photoUri && !uploadedPhotoUrl && !isUploading && (
-                      <View style={styles.localPhotoOverlay}>
-                        <Icon name="image" type="ionicon" color="#FF9800" size={moderateScale(20)} />
-                        <Text style={styles.localPhotoText}>Local Only</Text>
-                      </View>
-                    )}
+                {!photoUri ? (
+                  <View style={styles.photoButtonsRow}>
                     <TouchableOpacity
-                      style={styles.removePhotoButton}
+                      style={styles.photoButton}
                       onPress={() => {
-                        setPhotoUri(null);
-                        setUploadedPhotoUrl(null);
+                        console.log('🔍 [DEV] Camera button pressed - starting camera capture');
+                        console.log('🔍 [DEV] Button state:', { isLoading, isUploading, disabled: isLoading || isUploading });
+                        handleCameraCapture();
                       }}
-                      disabled={isUploading}
+                      disabled={isLoading || isUploading}
                     >
-                      <Icon name="close-circle" type="ionicon" color="#F44336" size={moderateScale(20)} />
+                      <Icon name="camera" type="ionicon" color={WHITE} size={moderateScale(18)} />
+                      <Text style={styles.photoButtonText}>Take Photo</Text>
                     </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.photoButton}
+                      onPress={() => {
+                        console.log('🔍 [DEV] Gallery button pressed - starting image picker');
+                        console.log('🔍 [DEV] Button state:', { isLoading, isUploading, disabled: isLoading || isUploading });
+                        handleImagePicker();
+                      }}
+                      disabled={isLoading || isUploading}
+                    >
+                      <Icon name="images" type="ionicon" color={WHITE} size={moderateScale(18)} />
+                      <Text style={styles.photoButtonText}>Gallery</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View style={styles.photoPreviewRow}>
+                    <Image source={{ uri: photoUri }} style={styles.photoThumbnail} />
+                    <View style={styles.photoInfo}>
+                      <Text style={styles.photoStatus}>
+                        {isUploading ? 'Uploading...' : uploadedPhotoUrl ? '✓ Ready' : '📷 Selected'}
+                      </Text>
+                      <TouchableOpacity
+                        style={styles.changeButton}
+                        onPress={() => {
+                          setPhotoUri(null);
+                          setUploadedPhotoUrl(null);
+                        }}
+                        disabled={isUploading}
+                      >
+                        <Text style={styles.changeButtonText}>Change</Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 )}
               </View>
@@ -563,7 +497,7 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
                 isSubmitDisabled && styles.disabledButton,
                 { borderWidth: 2, borderColor: isSubmitDisabled ? '#ccc' : '#4CAF50' }
               ]}
-              onPress={() => onComplete(reason, photoUri || undefined)}
+              onPress={handleSubmit}
               disabled={isSubmitDisabled}
             >
               <Text style={[
@@ -584,95 +518,223 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   modalContainer: {
     backgroundColor: WHITE,
-    borderRadius: moderateScale(12),
+    borderRadius: moderateScale(20),
     width: '90%',
+    maxWidth: horizontalScale(400),
     maxHeight: '80%',
-    elevation: 10,
+    elevation: 15,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: horizontalScale(20),
-    paddingVertical: verticalScale(15),
+    paddingHorizontal: horizontalScale(24),
+    paddingVertical: verticalScale(20),
     borderBottomWidth: 1,
-    borderBottomColor: LIGHT_GRAY,
+    borderBottomColor: '#E8E8E8',
+    backgroundColor: '#FAFAFA',
+    borderTopLeftRadius: moderateScale(20),
+    borderTopRightRadius: moderateScale(20),
   },
   title: {
-    fontSize: moderateScale(18),
-    fontWeight: 'bold',
-    color: DARK_GRAY,
+    fontSize: moderateScale(20),
+    fontWeight: '700',
+    color: '#2C2C2C',
+    letterSpacing: 0.5,
   },
   closeButton: {
     padding: moderateScale(5),
   },
   content: {
-    paddingHorizontal: horizontalScale(20),
-    paddingVertical: verticalScale(20),
+    paddingHorizontal: horizontalScale(24),
+    paddingVertical: verticalScale(24),
   },
-  section: {
+  // Activity Info Section
+  activityInfoSection: {
+    backgroundColor: '#F8F9FA',
+    padding: horizontalScale(20),
+    borderRadius: moderateScale(12),
     marginBottom: verticalScale(20),
+    borderLeftWidth: 4,
+    borderLeftColor: PRIMARY_ORANGE,
   },
-  sectionTitle: {
-    fontSize: moderateScale(16),
+  activityNameText: {
+    fontSize: moderateScale(18),
     fontWeight: 'bold',
     color: DARK_GRAY,
-    marginBottom: verticalScale(5),
+    marginBottom: verticalScale(4),
   },
-  sectionSubtitle: {
+  activityDescriptionText: {
     fontSize: moderateScale(14),
     color: MEDIUM_GRAY,
-    marginBottom: verticalScale(15),
+    lineHeight: moderateScale(20),
   },
-  reasonInput: {
+  // Simple Input Container
+  inputContainer: {
+    marginBottom: verticalScale(16),
+    paddingHorizontal: horizontalScale(4),
+  },
+  inputLabel: {
+    fontSize: moderateScale(14),
+    fontWeight: '600',
+    color: DARK_GRAY,
+    marginBottom: verticalScale(8),
+  },
+  textInput: {
+    borderWidth: 1.5,
+    borderColor: '#E0E0E0',
+    borderRadius: moderateScale(10),
+    paddingHorizontal: horizontalScale(16),
+    paddingVertical: verticalScale(12),
+    fontSize: moderateScale(14),
+    color: DARK_GRAY,
+    backgroundColor: WHITE,
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+  },
+  // Photo Buttons Row
+  photoButtonsRow: {
+    flexDirection: 'row',
+    gap: horizontalScale(12),
+  },
+  photoButton: {
+    flex: 1,
+    backgroundColor: PRIMARY_ORANGE,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: verticalScale(14),
+    paddingHorizontal: horizontalScale(16),
+    borderRadius: moderateScale(12),
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+  },
+  photoButtonText: {
+    color: WHITE,
+    fontSize: moderateScale(14),
+    fontWeight: '500',
+    marginLeft: horizontalScale(6),
+  },
+  // Photo Preview Row
+  photoPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8F9FA',
+    padding: horizontalScale(12),
+    borderRadius: moderateScale(6),
     borderWidth: 1,
-    borderColor: LIGHT_GRAY,
+    borderColor: '#E9ECEF',
+  },
+  photoThumbnail: {
+    width: horizontalScale(60),
+    height: verticalScale(45),
+    borderRadius: moderateScale(4),
+    resizeMode: 'cover',
+  },
+  photoInfo: {
+    flex: 1,
+    marginLeft: horizontalScale(12),
+    justifyContent: 'space-between',
+  },
+  photoStatus: {
+    fontSize: moderateScale(14),
+    color: DARK_GRAY,
+    marginBottom: verticalScale(4),
+  },
+  changeButton: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: horizontalScale(8),
+    paddingVertical: verticalScale(4),
+    backgroundColor: '#E3F2FD',
+    borderRadius: moderateScale(4),
+  },
+  changeButtonText: {
+    color: '#1976D2',
+    fontSize: moderateScale(12),
+    fontWeight: '500',
+  },
+  // Legacy styles (keeping for compatibility)
+  inputSection: {
+    marginBottom: verticalScale(24),
+    backgroundColor: WHITE,
     borderRadius: moderateScale(8),
-    paddingHorizontal: horizontalScale(12),
-    paddingVertical: verticalScale(10),
+    borderWidth: 1,
+    borderColor: '#E9ECEF',
+    overflow: 'hidden',
+  },
+  inputHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: horizontalScale(16),
+    paddingVertical: verticalScale(12),
+    backgroundColor: '#F8F9FA',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E9ECEF',
+  },
+  inputSectionTitle: {
+    fontSize: moderateScale(16),
+    fontWeight: '600',
+    color: DARK_GRAY,
+    marginLeft: horizontalScale(8),
+    flex: 1,
+  },
+  requiredBadge: {
+    backgroundColor: '#DC3545',
+    color: WHITE,
+    fontSize: moderateScale(10),
+    fontWeight: 'bold',
+    paddingHorizontal: horizontalScale(8),
+    paddingVertical: verticalScale(2),
+    borderRadius: moderateScale(10),
+    overflow: 'hidden',
+  },
+  // Reason Input Styles
+  reasonInput: {
+    borderWidth: 0,
+    paddingHorizontal: horizontalScale(16),
+    paddingVertical: verticalScale(12),
     fontSize: moderateScale(14),
     color: DARK_GRAY,
     textAlignVertical: 'top',
     minHeight: verticalScale(80),
   },
+  // Photo Section Styles (Legacy - keeping for compatibility)
+  photoSelectionContainer: {
+    padding: horizontalScale(16),
+  },
   photoButtonsContainer: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginBottom: verticalScale(15),
+    justifyContent: 'space-between',
+    gap: horizontalScale(12),
   },
-  photoButton: {
-    backgroundColor: PRIMARY_ORANGE,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: horizontalScale(15),
-    paddingVertical: verticalScale(10),
-    borderRadius: moderateScale(8),
-    flex: 0.45,
-    justifyContent: 'center',
-  },
-  photoButtonText: {
-    color: WHITE,
-    fontSize: moderateScale(12),
-    fontWeight: 'bold',
-    marginLeft: horizontalScale(5),
+  // Photo Preview Styles
+  photoPreviewSection: {
+    padding: horizontalScale(16),
   },
   photoPreviewContainer: {
     position: 'relative',
     alignItems: 'center',
+    marginBottom: verticalScale(12),
   },
   photoPreview: {
-    width: horizontalScale(200),
-    height: verticalScale(150),
+    width: '100%',
+    height: verticalScale(180),
     borderRadius: moderateScale(8),
     resizeMode: 'cover',
   },
@@ -726,29 +788,70 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginLeft: horizontalScale(4),
   },
+  // Photo Action Buttons
+  photoActionsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   removePhotoButton: {
-    position: 'absolute',
-    top: verticalScale(5),
-    right: horizontalScale(5),
-    backgroundColor: WHITE,
-    borderRadius: moderateScale(10),
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: horizontalScale(12),
+    paddingVertical: verticalScale(8),
+    backgroundColor: '#FFF5F5',
+    borderRadius: moderateScale(6),
+    borderWidth: 1,
+    borderColor: '#FED7D7',
+  },
+  removePhotoText: {
+    color: '#E53E3E',
+    fontSize: moderateScale(12),
+    fontWeight: '500',
+    marginLeft: horizontalScale(4),
+  },
+  retakePhotoButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: horizontalScale(12),
+    paddingVertical: verticalScale(8),
+    backgroundColor: '#FFF5F0',
+    borderRadius: moderateScale(6),
+    borderWidth: 1,
+    borderColor: '#FBD38D',
+  },
+  retakePhotoText: {
+    color: PRIMARY_ORANGE,
+    fontSize: moderateScale(12),
+    fontWeight: '500',
+    marginLeft: horizontalScale(4),
   },
   footer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingHorizontal: horizontalScale(20),
-    paddingVertical: verticalScale(15),
+    paddingHorizontal: horizontalScale(24),
+    paddingVertical: verticalScale(20),
     borderTopWidth: 1,
-    borderTopColor: LIGHT_GRAY,
+    borderTopColor: '#E8E8E8',
+    backgroundColor: '#FAFAFA',
+    borderBottomLeftRadius: moderateScale(20),
+    borderBottomRightRadius: moderateScale(20),
   },
   button: {
     flex: 0.45,
-    paddingVertical: verticalScale(12),
-    borderRadius: moderateScale(8),
+    paddingVertical: verticalScale(14),
+    borderRadius: moderateScale(12),
     alignItems: 'center',
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
   cancelButton: {
-    backgroundColor: LIGHT_GRAY,
+    backgroundColor: '#F5F5F5',
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
   },
   submitButton: {
     backgroundColor: PRIMARY_ORANGE,
@@ -757,14 +860,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#ccc',
   },
   cancelButtonText: {
-    color: DARK_GRAY,
+    color: '#666666',
     fontSize: moderateScale(14),
-    fontWeight: 'bold',
+    fontWeight: '600',
   },
   submitButtonText: {
     color: WHITE,
     fontSize: moderateScale(14),
-    fontWeight: 'bold',
+    fontWeight: '600',
   },
   debugSection: {
     marginTop: moderateScale(16),
