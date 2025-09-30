@@ -206,6 +206,16 @@ const AnalyticsScreen: React.FC = () => {
     const { workday } = dayLogs;
     const startTime = epochToBerlinTimeWithSeconds(workday.start_ts);
     const endTime = workday.end_ts ? epochToBerlinTimeWithSeconds(workday.end_ts) : "—";
+    
+    // Debug timestamp display
+    console.log('🔍 Analytics timestamp debugging:', {
+      workday_start_ts: workday.start_ts,
+      workday_end_ts: workday.end_ts,
+      start_time_display: startTime,
+      end_time_display: endTime,
+      current_time: Date.now(),
+      current_berlin: epochToBerlinTimeWithSeconds(Date.now())
+    });
     // Calculate duration manually if backend value seems wrong
     const backendDuration = workday.total_duration_seconds || 0;
     const calculatedDuration = workday.end_ts ? Math.floor((workday.end_ts - workday.start_ts) / 1000) : 0;

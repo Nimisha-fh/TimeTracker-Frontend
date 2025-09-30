@@ -216,7 +216,17 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
           onAutoStartSuccess(activity, activityName);
           
           // Show success toast with properly formatted Berlin time
-          const startTimeFormatted = epochToBerlinDateTime(validateAndConvertTimestamp(activity.start_time) || Date.now());
+          const parsedTimestamp = validateAndConvertTimestamp(activity.start_time) || Date.now();
+          const startTimeFormatted = epochToBerlinDateTime(parsedTimestamp);
+          
+          console.log('🔍 Success toast timestamp debugging:', {
+            original_start_time: activity.start_time,
+            parsed_timestamp: parsedTimestamp,
+            formatted_time: startTimeFormatted,
+            current_time: Date.now(),
+            current_berlin: epochToBerlinDateTime(Date.now())
+          });
+          
           showToast(`✅ Activity started at ${startTimeFormatted}`);
           
           // Close modal since activity is already started

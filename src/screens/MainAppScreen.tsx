@@ -1169,9 +1169,11 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           converted: startTimestamp,
           utc_iso: dateObj.toISOString(),
           local_iso: dateObj.toLocaleString(),
+          berlin_iso: dateObj.toLocaleString('en-US', { timeZone: 'Europe/Berlin' }),
           timezone_offset: dateObj.getTimezoneOffset(),
           current_time: Date.now(),
           current_date: new Date().toISOString(),
+          current_berlin: new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' }),
           difference_ms: Date.now() - startTimestamp,
           difference_hours: (Date.now() - startTimestamp) / (1000 * 60 * 60)
         });
