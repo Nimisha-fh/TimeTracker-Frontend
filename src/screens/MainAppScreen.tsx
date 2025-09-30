@@ -1161,23 +1161,27 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       fullActivityData: activityData
     });
     
-    // Use start_ts directly - it's already epoch milliseconds from backend
+    // IMPORTANT: Use +2h adjusted backend timestamp ONLY for auto-start activities
+    // Add 2 hours to backend timestamp to make it Berlin time for duration calculation
     let startTimestamp;
     if (typeof startTs === 'number' && Number.isFinite(startTs)) {
-      startTimestamp = startTs;
+      // This is an auto-start activity, so add 2 hours for Berlin time conversion
+      startTimestamp = startTs + (2 * 60 * 60 * 1000); // Backend timestamp + 2 hours for auto-start activities only
     } else {
       // Fallback to current time if start_ts is invalid
       console.warn('⚠️ Invalid start_ts from backend, using current time');
       startTimestamp = Date.now();
     }
     
-    console.log('🔍 Final startTimestamp for timer (NEW API):', {
-      originalStartTs: startTs,
-      finalTimestamp: startTimestamp,
+    console.log('🔍 Final startTimestamp for timer (AUTO-START +2h ADJUSTMENT):', {
+      originalBackendTs: startTs,
+      adjustedTimestamp: startTimestamp,
+      adjustment: '+2 hours (auto-start only)',
       isValid: Number.isFinite(startTimestamp),
       date: new Date(startTimestamp).toISOString(),
-      berlinTime: new Date(startTimestamp).toLocaleString('en-US', { timeZone: 'Europe/Berlin' }),
-      source: 'photo-auto-start-backend' // Backend now sends epoch ms directly
+      localTime: new Date(startTimestamp).toLocaleString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
+      currentTime: new Date().toLocaleString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
+      source: 'photo-auto-start-backend-with-2h-adjustment' // Auto-start activities get +2h adjustment
     });
     
     // Update activity state

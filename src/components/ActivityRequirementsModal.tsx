@@ -202,44 +202,50 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
           const activity = responseData.data.activity;
           const photoUrl = responseData.data.activity.photo_url || responseData.data.upload?.photo_url;
           
-          // Backend now sends start_ts as epoch milliseconds - use it directly!
+          // Backend now sends start_ts as epoch milliseconds
           const backendStartTs = activity.start_ts;
-          console.log('🔍 Backend auto-start timestamp (NEW API):', {
-            backendStartTs,
+          
+          console.log('🔍 Backend auto-start timestamp (ORIGINAL - for duration calculation):', {
+            originalBackendTs: backendStartTs,
             backendType: typeof backendStartTs,
             backendISO: new Date(backendStartTs).toISOString(),
-            backendBerlin: new Date(backendStartTs).toLocaleString('en-US', { timeZone: 'Europe/Berlin' }),
+            backendLocal: new Date(backendStartTs).toLocaleString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
+            currentTime: new Date().toLocaleString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
+            currentTimestamp: Date.now(),
+            currentISO: new Date().toISOString(),
+            timeDifference: Date.now() - backendStartTs,
+            timeDifferenceMinutes: Math.floor((Date.now() - backendStartTs) / (1000 * 60)),
             isValid: Number.isFinite(backendStartTs)
           });
           
-          // Use backend timestamp directly - no need to override with local time
-          const activityWithBackendTime = {
+          // Use ORIGINAL backend timestamp for accurate duration calculation
+          const activityWithOriginalTime = {
             ...activity,
-            start_ts: backendStartTs // Use backend epoch milliseconds directly
+            start_ts: backendStartTs // Use original backend timestamp
           };
           
-          console.log("✅ Activity auto-started (NEW API):", activityWithBackendTime);
+          console.log("✅ Activity auto-started (ORIGINAL BACKEND TIMESTAMP):", activityWithOriginalTime);
           console.log('⚡ Activity details:', {
             id: activity.activity_id || activity.id,
             type: activity.type,
-            start_ts: activityWithBackendTime.start_ts,
+            start_ts: activityWithOriginalTime.start_ts,
             status: activity.status
           });
           
           setUploadedPhotoUrl(photoUrl);
           
-          // Call the auto-start success handler with backend timestamp
-          console.log('🚀 About to call onAutoStartSuccess with:', {
-            activityWithBackendTime,
+          // Call the auto-start success handler with ORIGINAL timestamp
+          console.log('🚀 About to call onAutoStartSuccess with ORIGINAL timestamp:', {
+            activityWithOriginalTime,
             activityName,
-            backendStartTs
+            originalStartTs: backendStartTs
           });
-          onAutoStartSuccess(activityWithBackendTime, activityName);
+          onAutoStartSuccess(activityWithOriginalTime, activityName);
           console.log('✅ onAutoStartSuccess called successfully');
           
-          // Show success toast with backend timestamp in Berlin timezone
-          const startTimeFormatted = new Date(backendStartTs).toLocaleString('en-US', {
-            timeZone: 'Europe/Berlin',
+          // Show success toast with adjusted timestamp for display (+2 hours)
+          const displayStartTs = backendStartTs + (2 * 60 * 60 * 1000); // Add 2 hours for display only
+          const startTimeFormatted = new Date(displayStartTs).toLocaleString('en-US', {
             hour: '2-digit',
             minute: '2-digit',
             second: '2-digit',

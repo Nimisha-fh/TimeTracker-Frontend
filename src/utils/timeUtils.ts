@@ -44,7 +44,7 @@ export const epochToBerlinTime = (epochMs: number): string => {
 
 /**
  * Convert epoch milliseconds to time string with seconds (HH:MM:SS)
- * Since backend timestamps are already in the correct timezone, just format them
+ * Regular activities show correct time, auto-started activities need +2h adjustment
  */
 export const epochToBerlinTimeWithSeconds = (epochMs: number): string => {
   if (!Number.isFinite(epochMs) || epochMs <= 0) {
@@ -53,8 +53,25 @@ export const epochToBerlinTimeWithSeconds = (epochMs: number): string => {
   
   try {
     const date = new Date(epochMs);
-    // Since backend timestamps are already correct, just format without timezone conversion
-    const timeString = date.toLocaleTimeString('en-US', { 
+    
+    // Check if this timestamp is from an auto-started activity (2 hours behind current time)
+    const currentTime = Date.now();
+    const timeDiff = currentTime - epochMs;
+    const hoursDiff = timeDiff / (1000 * 60 * 60);
+    
+    // If timestamp is more than 1 hour behind current time, it's likely an auto-started activity
+    // Add 2 hours to correct the timezone offset
+    let adjustedMs = epochMs;
+    if (hoursDiff > 1 && hoursDiff < 3) {
+      adjustedMs = epochMs + (2 * 60 * 60 * 1000);
+      console.log('🔍 Auto-started activity timestamp detected, adding 2h:', {
+        original: new Date(epochMs).toLocaleString(),
+        adjusted: new Date(adjustedMs).toLocaleString(),
+        hoursDiff: hoursDiff
+      });
+    }
+    
+    const timeString = new Date(adjustedMs).toLocaleTimeString('en-US', { 
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
@@ -70,7 +87,7 @@ export const epochToBerlinTimeWithSeconds = (epochMs: number): string => {
 
 /**
  * Convert epoch milliseconds to datetime string (YYYY-MM-DD HH:MM:SS)
- * Since backend timestamps are already correct, just format them
+ * Regular activities show correct time, auto-started activities need +2h adjustment
  */
 export const epochToBerlinDateTime = (epochMs: number): string => {
   if (!Number.isFinite(epochMs) || epochMs <= 0) {
@@ -78,7 +95,19 @@ export const epochToBerlinDateTime = (epochMs: number): string => {
   }
   
   try {
-    const date = new Date(epochMs);
+    // Check if this timestamp is from an auto-started activity (2 hours behind current time)
+    const currentTime = Date.now();
+    const timeDiff = currentTime - epochMs;
+    const hoursDiff = timeDiff / (1000 * 60 * 60);
+    
+    // If timestamp is more than 1 hour behind current time, it's likely an auto-started activity
+    // Add 2 hours to correct the timezone offset
+    let adjustedMs = epochMs;
+    if (hoursDiff > 1 && hoursDiff < 3) {
+      adjustedMs = epochMs + (2 * 60 * 60 * 1000);
+    }
+    
+    const date = new Date(adjustedMs);
     const dateStr = date.toLocaleDateString('en-CA'); // YYYY-MM-DD
     const timeStr = date.toLocaleTimeString('en-US', { 
       hour: '2-digit',

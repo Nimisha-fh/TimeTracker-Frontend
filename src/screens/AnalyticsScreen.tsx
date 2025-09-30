@@ -287,7 +287,7 @@ const AnalyticsScreen: React.FC = () => {
           </Text>
         </View>
         <Text style={styles.activityDuration}>
-          {formatDuration(activity.duration_seconds)}
+          {formatDuration(activity.end_ts ? Math.floor((activity.end_ts - activity.start_ts) / 1000) : activity.duration_seconds)}
         </Text>
       </View>
 
@@ -350,16 +350,29 @@ const AnalyticsScreen: React.FC = () => {
     if (!dayLogs?.summary) return null;
 
     const { summary } = dayLogs;
-    const totalDuration = formatDuration(summary.total_duration_seconds);
+    // Recalculate total duration from activities to avoid backend timezone issues
+    const recalculatedTotalDuration = dayLogs.activities?.reduce((total, activity) => {
+      const activityDuration = activity.end_ts ? Math.floor((activity.end_ts - activity.start_ts) / 1000) : activity.duration_seconds;
+      return total + activityDuration;
+    }, 0) || 0;
+    
+    const totalDuration = formatDuration(recalculatedTotalDuration);
     
     // Debug activity duration calculation
-    console.log('🔍 Activity duration debug:', {
+    console.log('🔍 Activity duration debug - BACKEND DATA:', {
       summary_total_duration_seconds: summary.total_duration_seconds,
       formatted: totalDuration,
       by_type: summary.by_type?.map(type => ({
         type: type.type,
         duration_seconds: type.duration_seconds,
         percent: type.percent
+      })),
+      activities_from_backend: dayLogs.activities?.map(activity => ({
+        type: activity.type,
+        start_ts: activity.start_ts,
+        end_ts: activity.end_ts,
+        duration_seconds: activity.duration_seconds,
+        calculated_duration: activity.end_ts ? Math.floor((activity.end_ts - activity.start_ts) / 1000) : 'no_end_ts'
       }))
     });
 
@@ -376,7 +389,10 @@ const AnalyticsScreen: React.FC = () => {
               {getActivityName(typeSummary.type)}:
             </Text>
             <Text style={styles.summaryValue}>
-              {formatDuration(typeSummary.duration_seconds)} ({typeSummary.percent.toFixed(1)}%)
+              {formatDuration(dayLogs.activities?.find(activity => activity.type === typeSummary.type)?.end_ts ? 
+                Math.floor((dayLogs.activities.find(activity => activity.type === typeSummary.type).end_ts - 
+                           dayLogs.activities.find(activity => activity.type === typeSummary.type).start_ts) / 1000) : 
+                typeSummary.duration_seconds)} ({typeSummary.percent.toFixed(1)}%)
             </Text>
           </View>
         ))}
@@ -479,7 +495,7 @@ const AnalyticsScreen: React.FC = () => {
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Duration:</Text>
                   <Text style={styles.detailValue}>
-                    {formatDuration(selectedActivity.duration_seconds)}
+                    {formatDuration(selectedActivity.end_ts ? Math.floor((selectedActivity.end_ts - selectedActivity.start_ts) / 1000) : selectedActivity.duration_seconds)}
                   </Text>
                 </View>
                 {selectedActivity.reason && (
