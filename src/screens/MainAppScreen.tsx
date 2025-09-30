@@ -1154,99 +1154,78 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     // Convert start_time to timestamp if it's a string
     let startTimestamp;
     if (typeof startTime === 'string') {
-      // Parse the ISO string and convert to timestamp
-      const dateObj = new Date(startTime);
-      startTimestamp = dateObj.getTime();
+      // Parse the ISO string with timezone offset using proper validation
+      startTimestamp = validateAndConvertTimestamp(startTime);
       
-      console.log('🔍 Converting start_time string to timestamp:', {
-        original: startTime,
-        parsed_date: dateObj,
-        converted: startTimestamp,
-        utc_iso: dateObj.toISOString(),
-        local_iso: dateObj.toLocaleString(),
-        timezone_offset: dateObj.getTimezoneOffset(),
-        current_time: Date.now(),
-        current_date: new Date().toISOString(),
-        difference_ms: Date.now() - startTimestamp,
-        difference_hours: (Date.now() - startTimestamp) / (1000 * 60 * 60)
-      });
-      
-      // Check if the timestamp seems reasonable (not in the future or too far in the past)
-      const now = Date.now();
-      const timeDiff = Math.abs(now - startTimestamp);
-      const maxDiff = 24 * 60 * 60 * 1000; // 24 hours
-      
-      // Check if the year is clearly wrong (like 2025 when we're in 2024)
-      const backendYear = dateObj.getFullYear();
-      const currentYear = new Date().getFullYear();
-      
-      // Check for timezone issues - if the difference is close to 2 hours, it might be a timezone problem
-      const timeDiffHours = timeDiff / (1000 * 60 * 60);
-      const isTimezoneIssue = Math.abs(timeDiffHours - 2) < 0.5; // Within 30 minutes of 2 hours
-      
-      console.log('🔍 Timestamp validation:', {
-        timeDiffMs: timeDiff,
-        timeDiffHours: timeDiffHours,
-        isTimezoneIssue: isTimezoneIssue,
-        backendYear: backendYear,
-        currentYear: currentYear
-      });
-      
-      if (startTimestamp > now + 60000) { // More than 1 minute in the future
-        console.warn('⚠️ Start time is in the future, using workday start time or current time instead');
-        startTimestamp = workdayStartMs || now;
-      } else if (timeDiff > maxDiff) { // More than 24 hours difference
-        console.warn('⚠️ Start time is too far from current time, using workday start time or current time instead');
-        startTimestamp = workdayStartMs || now;
-      } else if (Math.abs(backendYear - currentYear) > 1) { // Year is off by more than 1 year
-        console.warn(`⚠️ Backend year (${backendYear}) differs significantly from current year (${currentYear}), using workday start time or current time instead`);
-        startTimestamp = workdayStartMs || now;
-      } else if (isTimezoneIssue) {
-        // This looks like a timezone issue - the backend timestamp might be correct but in a different timezone
-        console.warn('⚠️ Detected potential timezone issue (2-hour difference)');
+      if (!startTimestamp) {
+        console.error('❌ Failed to parse start_time string:', startTime);
+        startTimestamp = workdayStartMs || Date.now();
+      } else {
+        const dateObj = new Date(startTimestamp);
         
-        // If we have a workday start time, use that as reference instead
-        if (workdayStartMs) {
-          const workdayTimeDiff = Math.abs(workdayStartMs - startTimestamp);
-          const workdayTimeDiffHours = workdayTimeDiff / (1000 * 60 * 60);
-          
-          console.log('🔍 Comparing with workday start time:', {
-            workdayStartMs,
-            activityStartMs: startTimestamp,
-            timeDiffMs: workdayTimeDiff,
-            timeDiffHours: workdayTimeDiffHours,
-            workdayDate: new Date(workdayStartMs).toISOString(),
-            activityDate: new Date(startTimestamp).toISOString()
-          });
-          
-          // If the activity start time is very close to workday start time (within 5 minutes), use workday start time
-          if (workdayTimeDiff < 5 * 60 * 1000) {
-            console.log('✅ Activity start time is very close to workday start time, using workday start time');
-            startTimestamp = workdayStartMs;
-          } else {
-            console.log('⚠️ Activity start time differs significantly from workday start time, keeping backend timestamp');
-          }
+        console.log('🔍 Converting start_time string to timestamp:', {
+          original: startTime,
+          parsed_date: dateObj,
+          converted: startTimestamp,
+          utc_iso: dateObj.toISOString(),
+          local_iso: dateObj.toLocaleString(),
+          timezone_offset: dateObj.getTimezoneOffset(),
+          current_time: Date.now(),
+          current_date: new Date().toISOString(),
+          difference_ms: Date.now() - startTimestamp,
+          difference_hours: (Date.now() - startTimestamp) / (1000 * 60 * 60)
+        });
+        
+        // Check if the timestamp seems reasonable (not in the future or too far in the past)
+        const now = Date.now();
+        const timeDiff = Math.abs(now - startTimestamp);
+        const maxDiff = 24 * 60 * 60 * 1000; // 24 hours
+        
+        // Check if the year is clearly wrong (like 2025 when we're in 2024)
+        const backendYear = dateObj.getFullYear();
+        const currentYear = new Date().getFullYear();
+        
+        console.log('🔍 Timestamp validation:', {
+          timeDiffMs: timeDiff,
+          timeDiffHours: timeDiff / (1000 * 60 * 60),
+          backendYear: backendYear,
+          currentYear: currentYear,
+          isReasonable: timeDiff < maxDiff && Math.abs(backendYear - currentYear) <= 1
+        });
+        
+        // Only override if clearly wrong (future time or wrong year)
+        if (startTimestamp > now + 60000) { // More than 1 minute in the future
+          console.warn('⚠️ Start time is in the future, using workday start time or current time instead');
+          startTimestamp = workdayStartMs || now;
+        } else if (Math.abs(backendYear - currentYear) > 1) { // Year is off by more than 1 year
+          console.warn(`⚠️ Backend year (${backendYear}) differs significantly from current year (${currentYear}), using workday start time or current time instead`);
+          startTimestamp = workdayStartMs || now;
         } else {
-          console.log('⚠️ No workday start time available for reference, keeping backend timestamp');
+          console.log('✅ Backend timestamp appears valid, using as-is');
         }
       }
       
     } else if (typeof startTime === 'number') {
-      startTimestamp = startTime;
-      console.log('🔍 Using numeric start_time:', {
-        value: startTimestamp,
-        current_time: Date.now(),
-        difference_ms: Date.now() - startTimestamp
-      });
-      
-      // Validate numeric timestamp too
-      const now = Date.now();
-      const timeDiff = Math.abs(now - startTimestamp);
-      const maxDiff = 24 * 60 * 60 * 1000; // 24 hours
-      
-      if (startTimestamp > now + 60000 || timeDiff > maxDiff) {
-        console.warn('⚠️ Numeric start time seems wrong, using workday start time or current time instead');
-        startTimestamp = workdayStartMs || now;
+      startTimestamp = validateAndConvertTimestamp(startTime);
+      if (!startTimestamp) {
+        console.error('❌ Failed to validate numeric start_time:', startTime);
+        startTimestamp = workdayStartMs || Date.now();
+      } else {
+        console.log('🔍 Using numeric start_time:', {
+          value: startTimestamp,
+          current_time: Date.now(),
+          difference_ms: Date.now() - startTimestamp
+        });
+        
+        // Validate numeric timestamp too
+        const now = Date.now();
+        const timeDiff = Math.abs(now - startTimestamp);
+        const maxDiff = 24 * 60 * 60 * 1000; // 24 hours
+        
+        if (startTimestamp > now + 60000 || timeDiff > maxDiff) {
+          console.warn('⚠️ Numeric start time seems wrong, using workday start time or current time instead');
+          startTimestamp = workdayStartMs || now;
+        }
       }
     } else {
       // Fallback to workday start time or current time if no valid start time

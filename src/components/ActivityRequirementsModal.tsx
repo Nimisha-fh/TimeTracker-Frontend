@@ -13,6 +13,7 @@ import { Icon } from '@rneui/themed';
 import * as ImagePicker from 'expo-image-picker';
 import { horizontalScale, verticalScale, moderateScale } from '@/utils/scaleUtils';
 import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, WHITE, LIGHT_GRAY } from '@/constants/colors';
+import { epochToBerlinDateTime, validateAndConvertTimestamp } from '@/utils/timeUtils';
 import { getUploadsService } from '@/services/Uploads';
 import { getPhotoDatabaseService } from '@/services/PhotoDatabase';
 
@@ -213,6 +214,10 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
           
           // Call the auto-start success handler to update state and start timer
           onAutoStartSuccess(activity, activityName);
+          
+          // Show success toast with properly formatted Berlin time
+          const startTimeFormatted = epochToBerlinDateTime(validateAndConvertTimestamp(activity.start_time) || Date.now());
+          showToast(`✅ Activity started at ${startTimeFormatted}`);
           
           // Close modal since activity is already started
           setTimeout(() => {
