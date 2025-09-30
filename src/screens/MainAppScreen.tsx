@@ -1525,14 +1525,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       return null;
     }
     
-    // 🔥 NEW: Find active activity dynamically based on status, not name matching
-    const activeActivityName = Object.keys(activities).find(name => 
-      activities[name] && activities[name].isActive === true
-    );
-    
-    // This activity is active if it's the one that's actually active
-    const isActive = activeActivityName === activity;
-    const isSelected = isActive; // Selected if it's the active one
+    const isSelected = typeof activityState.isSelected === 'boolean' ? activityState.isSelected : false;
+    const isActive = typeof activityState.isActive === 'boolean' ? activityState.isActive : false;
     return (
       <TouchableOpacity
         style={[
@@ -1555,7 +1549,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             <Icon name="checkmark-circle" type="ionicon" color={WHITE} size={moderateScale(16)} />
           </View>
         )}
-        {isActive && (
+        {activityState.time > 0 && (
           <Text style={styles.activityTimer}>{formatTime(activityState.time || 0)}</Text>
         )}
       </TouchableOpacity>
