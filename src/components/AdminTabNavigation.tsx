@@ -35,6 +35,8 @@ const AdminTabNavigation: React.FC<AdminTabNavigationProps> = ({
   activeTab,
   onTabChange,
 }) => {
+  console.log('AdminTabNavigation rendering with tabs:', tabs.length, tabs.map(t => t.id));
+  
   return (
     <View style={styles.container}>
       <ScrollView
@@ -42,16 +44,18 @@ const AdminTabNavigation: React.FC<AdminTabNavigationProps> = ({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {tabs.map((tab) => (
-          <TouchableOpacity
-            key={tab.id}
-            style={[
-              styles.tab,
-              activeTab === tab.id && styles.activeTab,
-            ]}
-            onPress={() => onTabChange(tab.id)}
-            activeOpacity={0.7}
-          >
+        {tabs.map((tab) => {
+          console.log('Rendering tab:', tab.id, tab.label);
+          return (
+            <TouchableOpacity
+              key={tab.id}
+              style={[
+                styles.tab,
+                activeTab === tab.id && styles.activeTab,
+              ]}
+              onPress={() => onTabChange(tab.id)}
+              activeOpacity={0.7}
+            >
             <Icon
               name={tab.icon}
               size={moderateScale(18)}
@@ -68,7 +72,8 @@ const AdminTabNavigation: React.FC<AdminTabNavigationProps> = ({
               {tab.label}
             </Text>
           </TouchableOpacity>
-        ))}
+          );
+        })}
       </ScrollView>
     </View>
   );
@@ -81,18 +86,18 @@ const styles = StyleSheet.create({
     borderBottomColor: MEDIUM_GRAY,
   },
   scrollContent: {
-    paddingHorizontal: horizontalScale(16),
-    paddingVertical: verticalScale(12),
+    paddingHorizontal: horizontalScale(8),
+    paddingVertical: verticalScale(8),
   },
   tab: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: horizontalScale(12),
-    paddingVertical: verticalScale(8),
-    marginRight: horizontalScale(8),
-    borderRadius: moderateScale(8),
+    paddingHorizontal: horizontalScale(8),
+    paddingVertical: verticalScale(6),
+    marginRight: horizontalScale(6),
+    borderRadius: moderateScale(6),
     backgroundColor: 'transparent',
-    minWidth: horizontalScale(80),
+    minWidth: horizontalScale(70),
     justifyContent: 'center',
   },
   activeTab: {
@@ -110,7 +115,7 @@ const styles = StyleSheet.create({
     marginRight: horizontalScale(8),
   },
   tabText: {
-    fontSize: moderateScale(12),
+    fontSize: moderateScale(11),
     fontWeight: '600',
     color: MEDIUM_GRAY,
     textAlign: 'center',
