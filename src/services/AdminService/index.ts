@@ -39,6 +39,76 @@ export interface AdminLoginResponse {
   };
 }
 
+// New Dashboard Interfaces
+export interface DashboardUser {
+  id: string;
+  username: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  is_active: boolean;
+  role: string;
+  last_login: string;
+  current_activity?: {
+    id: string;
+    type: string;
+    name: string;
+    start_time: string;
+    status: string;
+    duration_minutes: number;
+  };
+  current_workday?: {
+    id: string;
+    status: string;
+    start_time: string;
+    total_duration_minutes: number;
+  };
+}
+
+export interface DashboardPicture {
+  id: string;
+  photo_url: string;
+  thumbnail_url: string;
+  user_info: {
+    id: string;
+    username: string;
+    name: string;
+  };
+  activity_info: {
+    id: string;
+    type: string;
+    name: string;
+    start_time: string;
+    status: string;
+  };
+  upload_metadata: {
+    upload_time: string;
+    context: string;
+    file_size: number;
+    width: number;
+    height: number;
+    mime_type: string;
+  };
+}
+
+export interface SystemOverview {
+  total_users: number;
+  active_users: number;
+  users_working: number;
+  users_on_break: number;
+  total_activities_today: number;
+  system_health: string;
+  last_updated: string;
+}
+
+export interface PaginationInfo {
+  total: number;
+  page: number;
+  limit: number;
+  has_more: boolean;
+  total_pages: number;
+}
+
 export interface ApiResponse<T = any> {
   success: boolean;
   data?: T;
@@ -355,6 +425,274 @@ class AdminService {
       const backendError = error.response?.data;
       const errorMessage =
         backendError?.message || error.message || "Failed to get activity types";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
+  }
+
+  // ==================== DASHBOARD ENDPOINTS ====================
+
+  // Get users list for dashboard
+  async getDashboardUsers(
+    page: number = 1,
+    limit: number = 20,
+    filters: { status?: string; search?: string } = {}
+  ): Promise<ApiResponse<{ users: DashboardUser[]; pagination: PaginationInfo }>> {
+    try {
+      const params = new URLSearchParams({
+        page: page.toString(),
+        limit: limit.toString(),
+        ...(filters.status && { status: filters.status }),
+        ...(filters.search && { search: filters.search }),
+      });
+
+      const response = await this.axiosInstance.get(`/admin/dashboard/users?${params}`);
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Get dashboard users error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to get dashboard users";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
+  }
+
+  // Get user details
+  async getDashboardUserDetails(userId: string): Promise<ApiResponse<{ user: DashboardUser }>> {
+    try {
+      const response = await this.axiosInstance.get(`/admin/dashboard/users/${userId}`);
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Get dashboard user details error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to get user details";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
+  }
+
+  // Get user activities
+  async getDashboardUserActivities(
+    userId: string,
+    page: number = 1,
+    limit: number = 10
+  ): Promise<ApiResponse<{ activities: any[]; pagination: PaginationInfo }>> {
+    try {
+      const params = new URLSearchParams({
+        page: page.toString(),
+        limit: limit.toString(),
+      });
+
+      const response = await this.axiosInstance.get(
+        `/admin/dashboard/users/${userId}/activities?${params}`
+      );
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Get dashboard user activities error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to get user activities";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
+  }
+
+  // Get pictures list for dashboard
+  async getDashboardPictures(
+    page: number = 1,
+    limit: number = 20,
+    filters: {
+      user_id?: string;
+      activity_type?: string;
+      date_from?: string;
+      date_to?: string;
+    } = {}
+  ): Promise<ApiResponse<{ pictures: DashboardPicture[]; pagination: PaginationInfo }>> {
+    try {
+      const params = new URLSearchParams({
+        page: page.toString(),
+        limit: limit.toString(),
+        ...(filters.user_id && { user_id: filters.user_id }),
+        ...(filters.activity_type && { activity_type: filters.activity_type }),
+        ...(filters.date_from && { date_from: filters.date_from }),
+        ...(filters.date_to && { date_to: filters.date_to }),
+      });
+
+      const response = await this.axiosInstance.get(`/admin/dashboard/pictures?${params}`);
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Get dashboard pictures error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to get dashboard pictures";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
+  }
+
+  // Get picture details
+  async getDashboardPictureDetails(imageId: string): Promise<ApiResponse<{ picture: DashboardPicture }>> {
+    try {
+      const response = await this.axiosInstance.get(`/admin/dashboard/pictures/${imageId}`);
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Get dashboard picture details error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to get picture details";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
+  }
+
+  // Get picture file (blob)
+  async getDashboardPictureFile(imageId: string): Promise<Blob> {
+    try {
+      const response = await this.axiosInstance.get(`/admin/dashboard/pictures/${imageId}/file`, {
+        responseType: 'blob',
+      });
+
+      return response.data;
+    } catch (error: any) {
+      console.error("Get dashboard picture file error:", error);
+      throw new Error("Failed to get picture file");
+    }
+  }
+
+  // Get picture thumbnail (blob)
+  async getDashboardPictureThumbnail(imageId: string, size: number = 300): Promise<Blob> {
+    try {
+      const params = new URLSearchParams({ size: size.toString() });
+      const response = await this.axiosInstance.get(
+        `/admin/dashboard/pictures/${imageId}/thumbnail?${params}`,
+        { responseType: 'blob' }
+      );
+
+      return response.data;
+    } catch (error: any) {
+      console.error("Get dashboard picture thumbnail error:", error);
+      throw new Error("Failed to get picture thumbnail");
+    }
+  }
+
+  // Get system overview
+  async getDashboardSystemOverview(): Promise<ApiResponse<{ overview: SystemOverview }>> {
+    try {
+      const response = await this.axiosInstance.get("/admin/dashboard/monitoring/overview");
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Get dashboard system overview error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to get system overview";
+      const customCode = backendError?.custom_code;
+
+      return {
+        success: false,
+        error: errorMessage,
+        customCode,
+        status: error.response?.status,
+      };
+    }
+  }
+
+  // Get active users
+  async getDashboardActiveUsers(): Promise<ApiResponse<{ users: DashboardUser[] }>> {
+    try {
+      const response = await this.axiosInstance.get("/admin/dashboard/monitoring/active-users");
+
+      return {
+        success: response.data.success,
+        data: response.data.data,
+        message: response.data.message,
+        customCode: response.data.custom_code,
+      };
+    } catch (error: any) {
+      console.error("Get dashboard active users error:", error);
+
+      const backendError = error.response?.data;
+      const errorMessage =
+        backendError?.message || error.message || "Failed to get active users";
       const customCode = backendError?.custom_code;
 
       return {

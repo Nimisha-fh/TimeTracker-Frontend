@@ -1,0 +1,522 @@
+import React, { useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  RefreshControl,
+  Alert,
+  Modal,
+  ActivityIndicator,
+  Image,
+  Dimensions,
+} from 'react-native';
+import { Icon } from '@rneui/themed';
+import { horizontalScale, verticalScale, moderateScale } from '@/utils/scaleUtils';
+import {
+  PRIMARY_ORANGE,
+  DARK_GRAY,
+  MEDIUM_GRAY,
+  LIGHT_GRAY,
+  WHITE,
+  BLACK,
+} from '@/constants/colors';
+import { getAdminService, DashboardPicture, PaginationInfo } from '@/services/AdminService';
+
+interface PictureGalleryTabProps {
+  navigation: any;
+}
+
+const { width: screenWidth } = Dimensions.get('window');
+const imageSize = (screenWidth - horizontalScale(60)) / 2; // 2 columns with margins
+
+const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => {
+  const [pictures, setPictures] = useState<DashboardPicture[]>([]);
+  const [pagination, setPagination] = useState<PaginationInfo>({
+    total: 0,
+    page: 1,
+    limit: 20,
+    has_more: false,
+    total_pages: 0,
+  });
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [selectedPicture, setSelectedPicture] = useState<DashboardPicture | null>(null);
+  const [showLightbox, setShowLightbox] = useState(false);
+  const [filters, setFilters] = useState({
+    user_id: '',
+    activity_type: '',
+    date_from: '',
+    date_to: '',
+  });
+
+  useEffect(() => {
+    loadPictures();
+  }, []);
+
+  const loadPictures = async (page: number = 1, currentFilters = filters) => {
+    setLoading(true);
+    try {
+      const adminService = getAdminService();
+      const response = await adminService.getDashboardPictures(page, 20, currentFilters);
+      
+      if (response.success && response.data) {
+        if (page === 1) {
+          setPictures(response.data.pictures);
+        } else {
+          setPictures(prev => [...prev, ...response.data.pictures]);
+        }
+        setPagination(response.data.pagination);
+      } else {
+        // Fallback to mock data for development
+        console.log('Backend not ready, using mock data');
+        const mockPictures: DashboardPicture[] = [
+          {
+            id: '1',
+            photo_url: '/admin/dashboard/pictures/1/file',
+            thumbnail_url: '/admin/dashboard/pictures/1/thumbnail',
+            user_info: {
+              id: '1',
+              username: 'john_doe',
+              name: 'John Doe',
+            },
+            activity_info: {
+              id: 'activity_1',
+              type: 'assembly',
+              name: 'Assembly Work',
+              start_time: new Date().toISOString(),
+              status: 'active',
+            },
+            upload_metadata: {
+              upload_time: new Date().toISOString(),
+              context: 'activity_requirement',
+              file_size: 1024000,
+              width: 1920,
+              height: 1080,
+              mime_type: 'image/jpeg',
+            },
+          },
+          {
+            id: '2',
+            photo_url: '/admin/dashboard/pictures/2/file',
+            thumbnail_url: '/admin/dashboard/pictures/2/thumbnail',
+            user_info: {
+              id: '2',
+              username: 'jane_smith',
+              name: 'Jane Smith',
+            },
+            activity_info: {
+              id: 'activity_2',
+              type: 'quality_task',
+              name: 'Quality Check',
+              start_time: new Date().toISOString(),
+              status: 'completed',
+            },
+            upload_metadata: {
+              upload_time: new Date(Date.now() - 3600000).toISOString(),
+              context: 'activity_requirement',
+              file_size: 2048000,
+              width: 1920,
+              height: 1080,
+              mime_type: 'image/jpeg',
+            },
+          },
+        ];
+        setPictures(mockPictures);
+        setPagination({
+          total: mockPictures.length,
+          page: 1,
+          limit: 20,
+          has_more: false,
+          total_pages: 1,
+        });
+      }
+    } catch (error) {
+      console.error('Load pictures error:', error);
+      Alert.alert('Error', 'Failed to load pictures');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await loadPictures(1, filters);
+    setRefreshing(false);
+  };
+
+  const handleLoadMore = () => {
+    if (pagination.has_more && !loading) {
+      loadPictures(pagination.page + 1, filters);
+    }
+  };
+
+  const handlePicturePress = (picture: DashboardPicture) => {
+    setSelectedPicture(picture);
+    setShowLightbox(true);
+  };
+
+  const formatFileSize = (bytes: number) => {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  };
+
+  const renderPictureItem = (picture: DashboardPicture, index: number) => (
+    <TouchableOpacity
+      key={picture.id || `picture-${index}`}
+      style={styles.pictureItem}
+      onPress={() => handlePicturePress(picture)}
+    >
+      <View style={styles.imageContainer}>
+        {/* Mock thumbnail - in real implementation, this would be the actual image */}
+        <View style={styles.thumbnailPlaceholder}>
+          <Icon name="photo" size={moderateScale(40)} color={MEDIUM_GRAY} />
+          <Text style={styles.thumbnailText}>Thumbnail</Text>
+        </View>
+        
+        <View style={styles.imageOverlay}>
+          <Icon name="zoom-in" size={moderateScale(16)} color={WHITE} />
+        </View>
+      </View>
+      
+      <View style={styles.pictureInfo}>
+        <Text style={styles.userName} numberOfLines={1}>
+          {picture.user_info.name}
+        </Text>
+        <Text style={styles.activityName} numberOfLines={1}>
+          {picture.activity_info.name}
+        </Text>
+        <Text style={styles.uploadTime} numberOfLines={1}>
+          {new Date(picture.upload_metadata.upload_time).toLocaleDateString()}
+        </Text>
+      </View>
+    </TouchableOpacity>
+  );
+
+  const renderLightbox = () => (
+    <Modal
+      visible={showLightbox}
+      animationType="fade"
+      transparent={true}
+    >
+      <View style={styles.lightboxOverlay}>
+        <TouchableOpacity
+          style={styles.lightboxClose}
+          onPress={() => setShowLightbox(false)}
+        >
+          <Icon name="close" size={24} color={WHITE} />
+        </TouchableOpacity>
+        
+        {selectedPicture && (
+          <View style={styles.lightboxContent}>
+            <View style={styles.lightboxImageContainer}>
+              {/* Mock full-size image - in real implementation, this would be the actual image */}
+              <View style={styles.fullImagePlaceholder}>
+                <Icon name="photo" size={moderateScale(60)} color={MEDIUM_GRAY} />
+                <Text style={styles.fullImageText}>Full Size Image</Text>
+              </View>
+            </View>
+            
+            <View style={styles.lightboxInfo}>
+              <Text style={styles.lightboxTitle}>Picture Details</Text>
+              
+              <View style={styles.lightboxDetail}>
+                <Text style={styles.lightboxLabel}>User:</Text>
+                <Text style={styles.lightboxValue}>
+                  {selectedPicture.user_info.name} (@{selectedPicture.user_info.username})
+                </Text>
+              </View>
+              
+              <View style={styles.lightboxDetail}>
+                <Text style={styles.lightboxLabel}>Activity:</Text>
+                <Text style={styles.lightboxValue}>{selectedPicture.activity_info.name}</Text>
+              </View>
+              
+              <View style={styles.lightboxDetail}>
+                <Text style={styles.lightboxLabel}>Upload Time:</Text>
+                <Text style={styles.lightboxValue}>
+                  {new Date(selectedPicture.upload_metadata.upload_time).toLocaleString()}
+                </Text>
+              </View>
+              
+              <View style={styles.lightboxDetail}>
+                <Text style={styles.lightboxLabel}>File Size:</Text>
+                <Text style={styles.lightboxValue}>
+                  {formatFileSize(selectedPicture.upload_metadata.file_size)}
+                </Text>
+              </View>
+              
+              <View style={styles.lightboxDetail}>
+                <Text style={styles.lightboxLabel}>Dimensions:</Text>
+                <Text style={styles.lightboxValue}>
+                  {selectedPicture.upload_metadata.width} × {selectedPicture.upload_metadata.height}
+                </Text>
+              </View>
+              
+              <View style={styles.lightboxDetail}>
+                <Text style={styles.lightboxLabel}>Context:</Text>
+                <Text style={styles.lightboxValue}>
+                  {selectedPicture.upload_metadata.context.replace('_', ' ')}
+                </Text>
+              </View>
+            </View>
+          </View>
+        )}
+      </View>
+    </Modal>
+  );
+
+  return (
+    <View style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Picture Gallery</Text>
+        <Text style={styles.headerSubtitle}>
+          {pagination.total} pictures • Latest uploads
+        </Text>
+      </View>
+
+      {/* Content */}
+      <ScrollView
+        style={styles.content}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+        }
+        onScrollEndDrag={handleLoadMore}
+      >
+        {loading && pictures.length === 0 ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={PRIMARY_ORANGE} />
+            <Text style={styles.loadingText}>Loading pictures...</Text>
+          </View>
+        ) : pictures.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <Icon name="photo-library" size={48} color={MEDIUM_GRAY} />
+            <Text style={styles.emptyText}>No pictures found</Text>
+            <Text style={styles.emptySubtext}>
+              Pictures will appear here as users upload them
+            </Text>
+          </View>
+        ) : (
+          <>
+            <View style={styles.picturesGrid}>
+              {pictures.map((picture, index) => renderPictureItem(picture, index))}
+            </View>
+            
+            {pagination.has_more && (
+              <TouchableOpacity
+                style={styles.loadMoreButton}
+                onPress={handleLoadMore}
+                disabled={loading}
+              >
+                {loading ? (
+                  <ActivityIndicator size="small" color={WHITE} />
+                ) : (
+                  <Text style={styles.loadMoreText}>Load More</Text>
+                )}
+              </TouchableOpacity>
+            )}
+          </>
+        )}
+      </ScrollView>
+
+      {/* Lightbox Modal */}
+      {renderLightbox()}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: DARK_GRAY,
+  },
+  header: {
+    padding: horizontalScale(20),
+    backgroundColor: DARK_GRAY,
+    borderBottomWidth: 1,
+    borderBottomColor: MEDIUM_GRAY,
+  },
+  headerTitle: {
+    fontSize: moderateScale(18),
+    fontWeight: 'bold',
+    color: WHITE,
+    marginBottom: verticalScale(4),
+  },
+  headerSubtitle: {
+    fontSize: moderateScale(14),
+    color: MEDIUM_GRAY,
+  },
+  content: {
+    flex: 1,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: verticalScale(40),
+  },
+  loadingText: {
+    color: WHITE,
+    fontSize: moderateScale(16),
+    marginTop: verticalScale(16),
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    paddingVertical: verticalScale(40),
+    paddingHorizontal: horizontalScale(20),
+  },
+  emptyText: {
+    color: MEDIUM_GRAY,
+    fontSize: moderateScale(16),
+    marginTop: verticalScale(16),
+    fontWeight: '600',
+  },
+  emptySubtext: {
+    color: LIGHT_GRAY,
+    fontSize: moderateScale(14),
+    marginTop: verticalScale(8),
+    textAlign: 'center',
+  },
+  picturesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: horizontalScale(20),
+    paddingTop: verticalScale(20),
+  },
+  pictureItem: {
+    width: imageSize,
+    marginRight: horizontalScale(12),
+    marginBottom: verticalScale(16),
+    backgroundColor: WHITE,
+    borderRadius: moderateScale(12),
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.1,
+    shadowRadius: 3.84,
+    elevation: 5,
+  },
+  imageContainer: {
+    position: 'relative',
+    width: '100%',
+    height: imageSize * 0.75,
+  },
+  thumbnailPlaceholder: {
+    flex: 1,
+    backgroundColor: LIGHT_GRAY,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  thumbnailText: {
+    fontSize: moderateScale(12),
+    color: MEDIUM_GRAY,
+    marginTop: verticalScale(8),
+  },
+  imageOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    padding: moderateScale(8),
+    borderTopRightRadius: moderateScale(12),
+  },
+  pictureInfo: {
+    padding: horizontalScale(12),
+  },
+  userName: {
+    fontSize: moderateScale(14),
+    fontWeight: 'bold',
+    color: BLACK,
+    marginBottom: verticalScale(2),
+  },
+  activityName: {
+    fontSize: moderateScale(12),
+    color: PRIMARY_ORANGE,
+    marginBottom: verticalScale(2),
+  },
+  uploadTime: {
+    fontSize: moderateScale(11),
+    color: MEDIUM_GRAY,
+  },
+  loadMoreButton: {
+    backgroundColor: PRIMARY_ORANGE,
+    borderRadius: moderateScale(12),
+    paddingVertical: verticalScale(16),
+    marginHorizontal: horizontalScale(20),
+    marginBottom: verticalScale(20),
+    alignItems: 'center',
+  },
+  loadMoreText: {
+    color: WHITE,
+    fontSize: moderateScale(16),
+    fontWeight: 'bold',
+  },
+  lightboxOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  lightboxClose: {
+    position: 'absolute',
+    top: verticalScale(50),
+    right: horizontalScale(20),
+    zIndex: 1,
+    padding: moderateScale(8),
+  },
+  lightboxContent: {
+    width: '90%',
+    maxHeight: '80%',
+  },
+  lightboxImageContainer: {
+    backgroundColor: WHITE,
+    borderRadius: moderateScale(12),
+    marginBottom: verticalScale(20),
+    overflow: 'hidden',
+  },
+  fullImagePlaceholder: {
+    height: verticalScale(300),
+    backgroundColor: LIGHT_GRAY,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  fullImageText: {
+    fontSize: moderateScale(16),
+    color: MEDIUM_GRAY,
+    marginTop: verticalScale(12),
+  },
+  lightboxInfo: {
+    backgroundColor: WHITE,
+    borderRadius: moderateScale(12),
+    padding: horizontalScale(20),
+  },
+  lightboxTitle: {
+    fontSize: moderateScale(18),
+    fontWeight: 'bold',
+    color: BLACK,
+    marginBottom: verticalScale(16),
+  },
+  lightboxDetail: {
+    marginBottom: verticalScale(12),
+  },
+  lightboxLabel: {
+    fontSize: moderateScale(14),
+    fontWeight: 'bold',
+    color: BLACK,
+    marginBottom: verticalScale(4),
+  },
+  lightboxValue: {
+    fontSize: moderateScale(16),
+    color: MEDIUM_GRAY,
+  },
+});
+
+export default PictureGalleryTab;
