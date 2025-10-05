@@ -234,13 +234,18 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
           
           setUploadedPhotoUrl(photoUrl);
           
+          // Extract activity name from backend response - use type if activityName is empty
+          const finalActivityName = activityName || activity.type || 'Unknown Activity';
+          
           // Call the auto-start success handler with ORIGINAL timestamp
           console.log('🚀 About to call onAutoStartSuccess with ORIGINAL timestamp:', {
             activityWithOriginalTime,
-            activityName,
+            originalActivityName: activityName,
+            finalActivityName: finalActivityName,
+            activityType: activity.type,
             originalStartTs: backendStartTs
           });
-          onAutoStartSuccess(activityWithOriginalTime, activityName);
+          onAutoStartSuccess(activityWithOriginalTime, finalActivityName);
           console.log('✅ onAutoStartSuccess called successfully');
           
           // Show success toast with adjusted timestamp for display (+2 hours)
