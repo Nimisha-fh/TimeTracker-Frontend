@@ -247,12 +247,12 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
   };
 
-  const renderPictureItem = (picture: DashboardPicture, index: number) => (
-    <TouchableOpacity
-      key={picture.id || `picture-${index}`}
-      style={styles.pictureItem}
-      onPress={() => handlePicturePress(picture)}
-    >
+      const renderPictureItem = (picture: DashboardPicture, index: number) => (
+        <TouchableOpacity
+          key={`${picture.id}-${index}`}
+          style={styles.pictureItem}
+          onPress={() => handlePicturePress(picture)}
+        >
       <View style={styles.imageContainer}>
         {imageUrls[picture.id]?.thumbnail ? (
           <Image
