@@ -74,8 +74,8 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
         const mockPictures: DashboardPicture[] = [
           {
             id: '1',
-            photo_url: '/admin/dashboard/pictures/1/file',
-            thumbnail_url: '/admin/dashboard/pictures/1/thumbnail',
+            photo_url: 'https://via.placeholder.com/800x600/4CAF50/FFFFFF?text=Assembly+Work+Photo',
+            thumbnail_url: 'https://via.placeholder.com/300x200/4CAF50/FFFFFF?text=Assembly',
             user_info: {
               id: '1',
               username: 'john_doe',
@@ -99,8 +99,8 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
           },
           {
             id: '2',
-            photo_url: '/admin/dashboard/pictures/2/file',
-            thumbnail_url: '/admin/dashboard/pictures/2/thumbnail',
+            photo_url: 'https://via.placeholder.com/800x600/2196F3/FFFFFF?text=Quality+Check+Photo',
+            thumbnail_url: 'https://via.placeholder.com/300x200/2196F3/FFFFFF?text=Quality',
             user_info: {
               id: '2',
               username: 'jane_smith',
@@ -117,6 +117,31 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
               upload_time: new Date(Date.now() - 3600000).toISOString(),
               context: 'activity_requirement',
               file_size: 2048000,
+              width: 1920,
+              height: 1080,
+              mime_type: 'image/jpeg',
+            },
+          },
+          {
+            id: '3',
+            photo_url: 'https://via.placeholder.com/800x600/FF9800/FFFFFF?text=Walking+Activity+Photo',
+            thumbnail_url: 'https://via.placeholder.com/300x200/FF9800/FFFFFF?text=Walking',
+            user_info: {
+              id: '3',
+              username: 'mike_wilson',
+              name: 'Mike Wilson',
+            },
+            activity_info: {
+              id: 'activity_3',
+              type: 'walking',
+              name: 'Walking',
+              start_time: new Date().toISOString(),
+              status: 'active',
+            },
+            upload_metadata: {
+              upload_time: new Date(Date.now() - 7200000).toISOString(),
+              context: 'activity_requirement',
+              file_size: 1536000,
               width: 1920,
               height: 1080,
               mime_type: 'image/jpeg',
@@ -219,11 +244,15 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.lightboxImageContainer}>
-              {/* Mock full-size image - in real implementation, this would be the actual image */}
-              <View style={styles.fullImagePlaceholder}>
-                <Icon name="photo" size={moderateScale(60)} color={MEDIUM_GRAY} />
-                <Text style={styles.fullImageText}>Full Size Image</Text>
-              </View>
+              <Image
+                source={{ uri: selectedPicture.photo_url }}
+                style={styles.fullImage}
+                resizeMode="contain"
+                onError={(error) => {
+                  console.log('Image load error:', error);
+                  // Fallback to placeholder if image fails to load
+                }}
+              />
             </View>
             
             <View style={styles.lightboxInfo}>
@@ -500,6 +529,13 @@ const styles = StyleSheet.create({
     borderRadius: moderateScale(12),
     marginBottom: verticalScale(20),
     overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullImage: {
+    width: '100%',
+    height: verticalScale(400),
+    backgroundColor: LIGHT_GRAY,
   },
   fullImagePlaceholder: {
     height: verticalScale(300),
