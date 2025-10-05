@@ -36,19 +36,19 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigation }) => {
   const adminTabs: AdminTab[] = [
     {
       id: 'activities',
-      label: 'Activity Management',
+      label: 'Activities',
       icon: 'list',
       component: ActivityManagementTab,
     },
     {
       id: 'users',
-      label: 'User Management',
+      label: 'Users',
       icon: 'people',
       component: UserManagementTab,
     },
     {
       id: 'pictures',
-      label: 'Picture Gallery',
+      label: 'Pictures',
       icon: 'photo-library',
       component: PictureGalleryTab,
     },

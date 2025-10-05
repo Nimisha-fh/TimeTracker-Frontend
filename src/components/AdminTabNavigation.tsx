@@ -87,12 +87,12 @@ const styles = StyleSheet.create({
   tab: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: horizontalScale(16),
-    paddingVertical: verticalScale(10),
-    marginRight: horizontalScale(12),
+    paddingHorizontal: horizontalScale(12),
+    paddingVertical: verticalScale(8),
+    marginRight: horizontalScale(8),
     borderRadius: moderateScale(8),
     backgroundColor: 'transparent',
-    minWidth: horizontalScale(120),
+    minWidth: horizontalScale(80),
     justifyContent: 'center',
   },
   activeTab: {
@@ -110,7 +110,7 @@ const styles = StyleSheet.create({
     marginRight: horizontalScale(8),
   },
   tabText: {
-    fontSize: moderateScale(14),
+    fontSize: moderateScale(12),
     fontWeight: '600',
     color: MEDIUM_GRAY,
     textAlign: 'center',
