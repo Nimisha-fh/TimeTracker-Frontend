@@ -109,6 +109,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          style={{ flex: 1 }}
         >
           {/* Header Section */}
           <View style={styles.headerSection}>
@@ -194,20 +195,6 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
         </View>
               </KeyboardAvoidingView>
         
-        {/* 🔥 DEV-ONLY: Development diagnostics FAB */}
-        {__DEV__ && (
-          <View style={styles.devFab}>
-            <TouchableOpacity
-              style={styles.devFabButton}
-              onPress={() => {
-                console.log("🔍 [DEV] LoginScreen Dev Report");
-                console.log("Current state:", { usernameOrEmail, password: "***" });
-              }}
-            >
-              <Text style={styles.devFabText}>🐛</Text>
-            </TouchableOpacity>
-          </View>
-        )}
       </SafeAreaView>
     );
 };
@@ -227,29 +214,32 @@ const styles = StyleSheet.create({
   headerSection: {
     alignItems: "center",
     justifyContent: "flex-start",
-    marginBottom: verticalScale(20),
+    marginBottom: verticalScale(10),
+    paddingTop: verticalScale(20),
   },
   logo: {
-    width: horizontalScale(120), // reduce size
-    height: verticalScale(120),
+    width: horizontalScale(80), // reduce size further
+    height: verticalScale(80),
     resizeMode: "contain",
   },
   title: {
-    fontSize: moderateScale(28),
+    fontSize: moderateScale(32),
     fontWeight: "bold",
     color: PRIMARY_ORANGE,
-    marginTop: verticalScale(20),
+    marginTop: verticalScale(10),
   },
   subtitle: {
-    fontSize: moderateScale(16),
+    fontSize: moderateScale(18),
     color: MEDIUM_GRAY,
-    marginTop: verticalScale(8),
+    marginTop: verticalScale(4),
   },
   formSection: {
     justifyContent: "center",
+    marginBottom: verticalScale(10),
+    marginTop: verticalScale(80),
   },
   inputContainer: {
-    marginBottom: verticalScale(20),
+    marginBottom: verticalScale(15),
   },
   input: {
     fontSize: moderateScale(16),
@@ -303,6 +293,8 @@ const styles = StyleSheet.create({
   buttonWrapper: {
     paddingHorizontal: horizontalScale(20),
     backgroundColor: WHITE,
+    marginTop: verticalScale(-80),
+    paddingBottom: verticalScale(20),
   },
   loginButton: {
     backgroundColor: PRIMARY_ORANGE,
@@ -323,7 +315,7 @@ const styles = StyleSheet.create({
   },
   registerLink: {
     alignItems: "center",
-    marginTop: verticalScale(10),
+    marginTop: verticalScale(8),
   },
   registerText: {
     color: MEDIUM_GRAY,
@@ -333,19 +325,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: verticalScale(15),
-    paddingVertical: verticalScale(10),
+    marginTop: verticalScale(8),
+    paddingVertical: verticalScale(12),
     paddingHorizontal: horizontalScale(20),
-    borderRadius: moderateScale(8),
+    borderRadius: moderateScale(12),
     borderWidth: 1,
-    borderColor: LIGHT_GRAY,
-    backgroundColor: '#F8F9FA',
+    borderColor: '#FFE0B2',
+    backgroundColor: '#FFF8E1',
+    shadowColor: PRIMARY_ORANGE,
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    elevation: 5,
   },
   adminAccessText: {
-    color: MEDIUM_GRAY,
+    color: PRIMARY_ORANGE,
     fontSize: moderateScale(14),
     marginLeft: horizontalScale(8),
-    fontWeight: '500',
+    fontWeight: '600',
   },
   registerLinkText: {
     color: PRIMARY_ORANGE,
@@ -354,29 +354,7 @@ const styles = StyleSheet.create({
   },
   forgotPasswordLink: {
     alignItems: "center",
-    marginTop: verticalScale(10),
-  },
-  devFab: {
-    position: "absolute",
-    bottom: verticalScale(100),
-    right: horizontalScale(20),
-  },
-  devFabButton: {
-    width: horizontalScale(50),
-    height: verticalScale(50),
-    borderRadius: moderateScale(25),
-    backgroundColor: PRIMARY_ORANGE,
-    justifyContent: "center",
-    alignItems: "center",
-    elevation: 8,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3.84,
-  },
-  devFabText: {
-    fontSize: moderateScale(20),
-    color: WHITE,
+    marginTop: verticalScale(8),
   },
 });
 

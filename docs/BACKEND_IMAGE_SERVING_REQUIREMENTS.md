@@ -224,3 +224,127 @@ For any questions about this implementation, please refer to:
 - **Result**: Frontend loads "successfully" but shows no image
 
 **Priority: CRITICAL** - Images exist in database but actual files are missing/corrupted.
+
+---
+
+## 🔍 **MONITORING TAB ISSUE - TEST USERS DISPLAYED**
+
+### **Problem: Mock/Test Users Showing in Monitoring**
+- **Monitoring tab** shows test users like `@testuser2`, `@testuser_simple2`, `@nimisha10`, `@testuser999`
+- **No real active users** should be displayed if none are currently working
+- **Frontend falls back to mock data** when backend APIs fail
+
+### **Backend Investigation Checklist**
+
+#### **1. API Endpoints Verification**
+**Check if these endpoints exist and work:**
+```
+GET /admin/dashboard/monitoring/overview
+GET /admin/dashboard/monitoring/active-users
+```
+
+**Test with admin authentication:**
+```bash
+curl -H "Authorization: Bearer <admin_token>" \
+     http://localhost:8000/admin/dashboard/monitoring/overview
+
+curl -H "Authorization: Bearer <admin_token>" \
+     http://localhost:8000/admin/dashboard/monitoring/active-users
+```
+
+#### **2. Data Source Investigation**
+**Check what data is being returned:**
+
+**For `/admin/dashboard/monitoring/active-users`:**
+- Are you returning **real users** from the database?
+- Or are you returning **test/seed data**?
+- Check your database for users like `@testuser2`, `@testuser_simple2`, `@nimisha10`, `@testuser999`
+
+**Database queries to run:**
+```sql
+-- Check if these test users exist in your database
+SELECT username, first_name, last_name, is_active, last_login 
+FROM users 
+WHERE username IN ('testuser2', 'testuser_simple2', 'nimisha10', 'testuser999');
+
+-- Check for any active users with current activities
+SELECT u.username, u.first_name, u.last_name, a.name as activity_name, a.status
+FROM users u
+LEFT JOIN activities a ON u.id = a.user_id AND a.status = 'active'
+WHERE u.is_active = true;
+
+-- Check for users with active workdays
+SELECT u.username, w.status as workday_status, w.start_time
+FROM users u
+LEFT JOIN workdays w ON u.id = w.user_id AND w.status = 'active'
+WHERE u.is_active = true;
+```
+
+#### **3. Response Format Verification**
+**Expected response format for active users:**
+```json
+{
+  "success": true,
+  "data": {
+    "users": [
+      {
+        "id": "user_id",
+        "username": "real_username",
+        "email": "real@email.com",
+        "first_name": "Real",
+        "last_name": "Name",
+        "is_active": true,
+        "role": "user",
+        "last_login": "2024-01-01T10:00:00Z",
+        "current_activity": {
+          "id": "activity_id",
+          "type": "work",
+          "name": "Real Activity",
+          "start_time": "2024-01-01T09:00:00Z",
+          "status": "active",
+          "duration_minutes": 60
+        },
+        "current_workday": {
+          "id": "workday_id",
+          "status": "active",
+          "start_time": "2024-01-01T08:00:00Z",
+          "total_duration_minutes": 120
+        }
+      }
+    ]
+  },
+  "message": "Active users retrieved successfully"
+}
+```
+
+#### **4. Authentication Check**
+**Verify admin authentication:**
+- Is the admin token being validated correctly?
+- Are admin permissions properly checked for these endpoints?
+- Test with both valid and invalid admin tokens
+
+#### **5. Database State Check**
+**Check your database for:**
+1. **Real users vs Test users** - Are there actual production users?
+2. **Active activities** - Are there any users currently working?
+3. **Active workdays** - Are there any ongoing work sessions?
+4. **Data integrity** - Are the relationships between users, activities, and workdays correct?
+
+#### **6. Expected Behavior**
+**If no real users are active:**
+- The API should return an empty array: `"users": []`
+- The frontend will then show "No active users" message
+- **NOT** return test/seed data
+
+#### **7. Debugging Steps**
+**Backend team should:**
+1. **Check server logs** when the monitoring API is called
+2. **Add debug logging** to see what data is being queried
+3. **Verify database connections** and queries
+4. **Test with a real user** who has an active activity
+5. **Check if the monitoring endpoints are properly implemented**
+
+### **Key Question:**
+**Are you returning real user data or test/seed data from your database?**
+
+**Priority: HIGH** - Admin monitoring should show real data, not test users.

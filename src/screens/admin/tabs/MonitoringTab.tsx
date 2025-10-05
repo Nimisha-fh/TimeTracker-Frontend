@@ -19,7 +19,7 @@ import {
   WHITE,
   BLACK,
 } from '@/constants/colors';
-import { getAdminService, DashboardUser, SystemOverview } from '@/services/AdminService';
+import { getAdminService, DashboardUser, SystemOverview, RecentUsersResponse } from '@/services/AdminService';
 import { formatDuration } from '@/utils/timeUtils';
 
 interface MonitoringTabProps {
@@ -28,7 +28,8 @@ interface MonitoringTabProps {
 
 const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
   const [overview, setOverview] = useState<SystemOverview | null>(null);
-  const [activeUsers, setActiveUsers] = useState<DashboardUser[]>([]);
+  const [recentUsers, setRecentUsers] = useState<DashboardUser[]>([]);
+  const [isEmpty, setIsEmpty] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -36,8 +37,8 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
   useEffect(() => {
     loadData();
     
-    // Auto-refresh every 30 seconds
-    const interval = setInterval(loadData, 30000);
+    // Auto-refresh every 60 seconds (optimized for recent users)
+    const interval = setInterval(loadData, 60000);
     return () => clearInterval(interval);
   }, []);
 
@@ -67,65 +68,23 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
       }
       
       if (activeUsersResponse.success && activeUsersResponse.data) {
-        setActiveUsers(activeUsersResponse.data.users);
+        const responseData = activeUsersResponse.data as RecentUsersResponse;
+        setRecentUsers(responseData.recent_users || []);
+        setIsEmpty(responseData.empty_state || false);
+        console.log('Recent users loaded:', responseData.recent_users?.length || 0, 'users, empty state:', responseData.empty_state);
       } else {
-        // Fallback to mock data for development
-        console.log('Backend not ready, using mock active users data');
-        setActiveUsers([
-          {
-            id: '1',
-            username: 'john_doe',
-            email: 'john@example.com',
-            first_name: 'John',
-            last_name: 'Doe',
-            is_active: true,
-            role: 'user',
-            last_login: new Date().toISOString(),
-            current_activity: {
-              id: 'activity_1',
-              type: 'assembly',
-              name: 'Assembly Work',
-              start_time: new Date(Date.now() - 90 * 60 * 1000).toISOString(),
-              status: 'active',
-              duration_minutes: 90,
-            },
-            current_workday: {
-              id: 'workday_1',
-              status: 'active',
-              start_time: new Date(Date.now() - 150 * 60 * 1000).toISOString(),
-              total_duration_minutes: 150,
-            },
-          },
-          {
-            id: '2',
-            username: 'jane_smith',
-            email: 'jane@example.com',
-            first_name: 'Jane',
-            last_name: 'Smith',
-            is_active: true,
-            role: 'user',
-            last_login: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
-            current_activity: {
-              id: 'activity_2',
-              type: 'quality_task',
-              name: 'Quality Check',
-              start_time: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
-              status: 'active',
-              duration_minutes: 45,
-            },
-            current_workday: {
-              id: 'workday_2',
-              status: 'active',
-              start_time: new Date(Date.now() - 120 * 60 * 1000).toISOString(),
-              total_duration_minutes: 120,
-            },
-          },
-        ]);
+        // Fallback to empty state when backend not ready
+        console.log('Backend not ready, showing empty state');
+        setRecentUsers([]);
+        setIsEmpty(true);
       }
       
       setLastUpdated(new Date());
     } catch (error) {
       console.error('Load monitoring data error:', error);
+      // Ensure we have valid state even on error
+      setRecentUsers([]);
+      setIsEmpty(true);
       Alert.alert('Error', 'Failed to load monitoring data');
     } finally {
       setLoading(false);
@@ -167,31 +126,41 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
   );
 
   const renderActiveUserItem = (user: DashboardUser, index: number) => (
-    <View key={user.id || `active-user-${index}`} style={styles.activeUserItem}>
+    <View key={user.user_id || `recent-user-${index}`} style={styles.activeUserItem}>
       <View style={styles.userAvatar}>
         <Icon name="person" size={moderateScale(20)} color={WHITE} />
       </View>
       
       <View style={styles.userInfo}>
         <Text style={styles.userName}>
-          {user.first_name} {user.last_name}
+          @{user.username}
         </Text>
         <Text style={styles.userDetails}>
-          @{user.username} • {user.current_activity?.name || 'Idle'}
+          Last login: {user.login_ago}
         </Text>
         
-        {user.current_activity && (
+        {user.current_activity ? (
           <View style={styles.activityInfo}>
             <Icon name="schedule" size={moderateScale(12)} color={PRIMARY_ORANGE} />
             <Text style={styles.activityText}>
-              {formatDuration(user.current_activity.duration_minutes * 60)}
+              {user.current_activity.activity_name} • {user.current_activity.duration}
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.activityInfo}>
+            <Icon name="pause" size={moderateScale(12)} color={MEDIUM_GRAY} />
+            <Text style={styles.activityText}>
+              No current activity
             </Text>
           </View>
         )}
       </View>
       
       <View style={styles.statusIndicator}>
-        <View style={[styles.statusDot, { backgroundColor: '#4CAF50' }]} />
+        <View style={[
+          styles.statusDot, 
+          { backgroundColor: user.current_activity?.status === 'active' ? '#4CAF50' : '#FF9800' }
+        ]} />
       </View>
     </View>
   );
@@ -211,7 +180,7 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
           </TouchableOpacity>
         </View>
         <Text style={styles.headerSubtitle}>
-          Real-time system status and user activity
+          Users who logged in within last 24 hours
         </Text>
         {lastUpdated && (
           <Text style={styles.lastUpdated}>
@@ -286,27 +255,27 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
               </View>
             )}
 
-            {/* Active Users */}
+            {/* Recent Users */}
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Currently Active Users</Text>
+                <Text style={styles.sectionTitle}>Recently Logged In Users</Text>
                 <View style={styles.activeUsersCount}>
                   <Icon name="person" size={moderateScale(16)} color={PRIMARY_ORANGE} />
-                  <Text style={styles.activeUsersCountText}>{activeUsers.length}</Text>
+                  <Text style={styles.activeUsersCountText}>{recentUsers?.length || 0}</Text>
                 </View>
               </View>
               
-              {activeUsers.length === 0 ? (
+              {isEmpty || !recentUsers || recentUsers.length === 0 ? (
                 <View style={styles.emptyContainer}>
                   <Icon name="person-off" size={moderateScale(32)} color={MEDIUM_GRAY} />
-                  <Text style={styles.emptyText}>No active users</Text>
+                  <Text style={styles.emptyText}>No recent users</Text>
                   <Text style={styles.emptySubtext}>
-                    Users will appear here when they start activities
+                    Users who logged in within the last 24 hours will appear here
                   </Text>
                 </View>
               ) : (
                 <View style={styles.activeUsersList}>
-                  {activeUsers.map((user, index) => renderActiveUserItem(user, index))}
+                  {recentUsers?.map((user, index) => renderActiveUserItem(user, index))}
                 </View>
               )}
             </View>

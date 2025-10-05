@@ -41,28 +41,24 @@ export interface AdminLoginResponse {
 
 // New Dashboard Interfaces
 export interface DashboardUser {
-  id: string;
+  user_id: string;
   username: string;
-  email: string;
-  first_name: string;
-  last_name: string;
-  is_active: boolean;
-  role: string;
   last_login: string;
+  login_ago: string;
   current_activity?: {
-    id: string;
-    type: string;
-    name: string;
+    activity_name: string;
+    activity_type: string;
     start_time: string;
+    duration: string;
     status: string;
-    duration_minutes: number;
   };
-  current_workday?: {
-    id: string;
-    status: string;
-    start_time: string;
-    total_duration_minutes: number;
-  };
+}
+
+export interface RecentUsersResponse {
+  recent_users: DashboardUser[];
+  empty_state: boolean;
+  total_recent_users: number;
+  message?: string;
 }
 
 export interface DashboardPicture {
@@ -704,23 +700,27 @@ class AdminService {
     }
   }
 
-  // Get active users
-  async getDashboardActiveUsers(): Promise<ApiResponse<{ users: DashboardUser[] }>> {
+  // Get recent users (updated API)
+  async getDashboardActiveUsers(): Promise<ApiResponse<RecentUsersResponse>> {
     try {
+      console.log(`[AdminService] Getting recent users from monitoring API`);
       const response = await this.axiosInstance.get("/admin/dashboard/monitoring/active-users");
+      console.log(`[AdminService] Recent users response:`, response.data);
 
       return {
         success: response.data.success,
-        data: response.data.data,
+        data: response.data,
         message: response.data.message,
         customCode: response.data.custom_code,
       };
     } catch (error: any) {
-      console.error("Get dashboard active users error:", error);
+      console.error("Get dashboard recent users error:", error);
+      console.error("Error response:", error.response?.data);
+      console.error("Error status:", error.response?.status);
 
       const backendError = error.response?.data;
       const errorMessage =
-        backendError?.message || error.message || "Failed to get active users";
+        backendError?.message || error.message || "Failed to get recent users";
       const customCode = backendError?.custom_code;
 
       return {
