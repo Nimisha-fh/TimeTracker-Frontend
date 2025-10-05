@@ -44,6 +44,8 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
   const [refreshing, setRefreshing] = useState(false);
   const [selectedPicture, setSelectedPicture] = useState<DashboardPicture | null>(null);
   const [showLightbox, setShowLightbox] = useState(false);
+  const [imageUrls, setImageUrls] = useState<{[key: string]: {thumbnail?: string, full?: string}}>({});
+  const [loadingImages, setLoadingImages] = useState<{[key: string]: boolean}>({});
   const [filters, setFilters] = useState({
     user_id: '',
     activity_type: '',
@@ -183,6 +185,58 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
   const handlePicturePress = (picture: DashboardPicture) => {
     setSelectedPicture(picture);
     setShowLightbox(true);
+    // Load full-size image if not already loaded
+    if (!imageUrls[picture.id]?.full) {
+      loadFullImage(picture.id);
+    }
+  };
+
+  const loadThumbnailImage = async (pictureId: string) => {
+    if (loadingImages[pictureId] || imageUrls[pictureId]?.thumbnail) {
+      return; // Already loading or loaded
+    }
+
+    setLoadingImages(prev => ({ ...prev, [pictureId]: true }));
+    
+    try {
+      const adminService = getAdminService();
+      const imageUrl = await adminService.getDashboardPictureThumbnail(pictureId);
+      
+      setImageUrls(prev => ({
+        ...prev,
+        [pictureId]: { ...prev[pictureId], thumbnail: imageUrl }
+      }));
+      
+      console.log(`Thumbnail loaded for picture ${pictureId}`);
+    } catch (error) {
+      console.error(`Failed to load thumbnail for picture ${pictureId}:`, error);
+    } finally {
+      setLoadingImages(prev => ({ ...prev, [pictureId]: false }));
+    }
+  };
+
+  const loadFullImage = async (pictureId: string) => {
+    if (loadingImages[`${pictureId}_full`] || imageUrls[pictureId]?.full) {
+      return; // Already loading or loaded
+    }
+
+    setLoadingImages(prev => ({ ...prev, [`${pictureId}_full`]: true }));
+    
+    try {
+      const adminService = getAdminService();
+      const imageUrl = await adminService.getDashboardPictureFile(pictureId);
+      
+      setImageUrls(prev => ({
+        ...prev,
+        [pictureId]: { ...prev[pictureId], full: imageUrl }
+      }));
+      
+      console.log(`Full image loaded for picture ${pictureId}`);
+    } catch (error) {
+      console.error(`Failed to load full image for picture ${pictureId}:`, error);
+    } finally {
+      setLoadingImages(prev => ({ ...prev, [`${pictureId}_full`]: false }));
+    }
   };
 
   const formatFileSize = (bytes: number) => {
@@ -200,14 +254,26 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
       onPress={() => handlePicturePress(picture)}
     >
       <View style={styles.imageContainer}>
-        <Image
-          source={{ uri: picture.thumbnail_url }}
-          style={styles.thumbnailImage}
-          resizeMode="cover"
-          onError={(error) => {
-            console.log('Thumbnail load error for picture:', picture.id, error);
-          }}
-        />
+        {imageUrls[picture.id]?.thumbnail ? (
+          <Image
+            source={{ uri: imageUrls[picture.id].thumbnail }}
+            style={styles.thumbnailImage}
+            resizeMode="cover"
+          />
+        ) : loadingImages[picture.id] ? (
+          <View style={styles.imagePlaceholder}>
+            <ActivityIndicator size="small" color={PRIMARY_ORANGE} />
+            <Text style={styles.loadingText}>Loading...</Text>
+          </View>
+        ) : (
+          <TouchableOpacity 
+            style={styles.imagePlaceholder}
+            onPress={() => loadThumbnailImage(picture.id)}
+          >
+            <Icon name="photo" size={moderateScale(40)} color={MEDIUM_GRAY} />
+            <Text style={styles.placeholderText}>Tap to load</Text>
+          </TouchableOpacity>
+        )}
         
         <View style={styles.imageOverlay}>
           <Icon name="zoom-in" size={moderateScale(16)} color={WHITE} />
@@ -250,15 +316,23 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.lightboxImageContainer}>
-              <Image
-                source={{ uri: selectedPicture.photo_url }}
-                style={styles.fullImage}
-                resizeMode="contain"
-                onError={(error) => {
-                  console.log('Image load error:', error);
-                  // Fallback to placeholder if image fails to load
-                }}
-              />
+              {imageUrls[selectedPicture.id]?.full ? (
+                <Image
+                  source={{ uri: imageUrls[selectedPicture.id].full }}
+                  style={styles.fullImage}
+                  resizeMode="contain"
+                />
+              ) : loadingImages[`${selectedPicture.id}_full`] ? (
+                <View style={styles.fullImagePlaceholder}>
+                  <ActivityIndicator size="large" color={PRIMARY_ORANGE} />
+                  <Text style={styles.fullImageText}>Loading image...</Text>
+                </View>
+              ) : (
+                <View style={styles.fullImagePlaceholder}>
+                  <Icon name="photo" size={moderateScale(60)} color={MEDIUM_GRAY} />
+                  <Text style={styles.fullImageText}>Image not loaded</Text>
+                </View>
+              )}
             </View>
             
             <View style={styles.lightboxInfo}>
@@ -601,6 +675,23 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(16),
     fontWeight: 'bold',
     marginLeft: horizontalScale(8),
+  },
+  imagePlaceholder: {
+    flex: 1,
+    backgroundColor: LIGHT_GRAY,
+    justifyContent: 'center',
+    alignItems: 'center',
+    minHeight: imageSize * 0.75,
+  },
+  loadingText: {
+    fontSize: moderateScale(12),
+    color: MEDIUM_GRAY,
+    marginTop: verticalScale(8),
+  },
+  placeholderText: {
+    fontSize: moderateScale(12),
+    color: MEDIUM_GRAY,
+    marginTop: verticalScale(8),
   },
 });
 

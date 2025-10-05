@@ -618,30 +618,36 @@ class AdminService {
     }
   }
 
-  // Get picture file (blob)
-  async getDashboardPictureFile(imageId: string): Promise<Blob> {
+  // Get picture file (data URL for React Native)
+  async getDashboardPictureFile(imageId: string): Promise<string> {
     try {
       const response = await this.axiosInstance.get(`/admin/dashboard/pictures/${imageId}/file`, {
-        responseType: 'blob',
+        responseType: 'arraybuffer',
       });
 
-      return response.data;
+      // Convert ArrayBuffer to base64 data URL
+      const base64 = btoa(String.fromCharCode(...new Uint8Array(response.data)));
+      const mimeType = response.headers['content-type'] || 'image/jpeg';
+      return `data:${mimeType};base64,${base64}`;
     } catch (error: any) {
       console.error("Get dashboard picture file error:", error);
       throw new Error("Failed to get picture file");
     }
   }
 
-  // Get picture thumbnail (blob)
-  async getDashboardPictureThumbnail(imageId: string, size: number = 300): Promise<Blob> {
+  // Get picture thumbnail (data URL for React Native)
+  async getDashboardPictureThumbnail(imageId: string, size: number = 300): Promise<string> {
     try {
       const params = new URLSearchParams({ size: size.toString() });
       const response = await this.axiosInstance.get(
         `/admin/dashboard/pictures/${imageId}/thumbnail?${params}`,
-        { responseType: 'blob' }
+        { responseType: 'arraybuffer' }
       );
 
-      return response.data;
+      // Convert ArrayBuffer to base64 data URL
+      const base64 = btoa(String.fromCharCode(...new Uint8Array(response.data)));
+      const mimeType = response.headers['content-type'] || 'image/jpeg';
+      return `data:${mimeType};base64,${base64}`;
     } catch (error: any) {
       console.error("Get dashboard picture thumbnail error:", error);
       throw new Error("Failed to get picture thumbnail");
