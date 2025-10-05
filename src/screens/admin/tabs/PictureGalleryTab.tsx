@@ -62,6 +62,9 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
       const response = await adminService.getDashboardPictures(page, 20, currentFilters);
       
       if (response.success && response.data) {
+        console.log('API Response - Pictures:', response.data.pictures);
+        console.log('First picture URLs:', response.data.pictures[0]?.photo_url, response.data.pictures[0]?.thumbnail_url);
+        
         if (page === 1) {
           setPictures(response.data.pictures);
         } else {
@@ -197,11 +200,14 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
       onPress={() => handlePicturePress(picture)}
     >
       <View style={styles.imageContainer}>
-        {/* Mock thumbnail - in real implementation, this would be the actual image */}
-        <View style={styles.thumbnailPlaceholder}>
-          <Icon name="photo" size={moderateScale(40)} color={MEDIUM_GRAY} />
-          <Text style={styles.thumbnailText}>Thumbnail</Text>
-        </View>
+        <Image
+          source={{ uri: picture.thumbnail_url }}
+          style={styles.thumbnailImage}
+          resizeMode="cover"
+          onError={(error) => {
+            console.log('Thumbnail load error for picture:', picture.id, error);
+          }}
+        />
         
         <View style={styles.imageOverlay}>
           <Icon name="zoom-in" size={moderateScale(16)} color={WHITE} />
@@ -451,6 +457,14 @@ const styles = StyleSheet.create({
     position: 'relative',
     width: '100%',
     height: imageSize * 0.75,
+    backgroundColor: LIGHT_GRAY,
+    borderRadius: moderateScale(12),
+    overflow: 'hidden',
+  },
+  thumbnailImage: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: LIGHT_GRAY,
   },
   thumbnailPlaceholder: {
     flex: 1,
