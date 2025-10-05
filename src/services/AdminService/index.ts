@@ -625,8 +625,17 @@ class AdminService {
         responseType: 'arraybuffer',
       });
 
-      // Convert ArrayBuffer to base64 data URL
-      const base64 = btoa(String.fromCharCode(...new Uint8Array(response.data)));
+      // Convert ArrayBuffer to base64 data URL (handle large files)
+      const uint8Array = new Uint8Array(response.data);
+      let binaryString = '';
+      const chunkSize = 8192; // Process in 8KB chunks to avoid stack overflow
+      
+      for (let i = 0; i < uint8Array.length; i += chunkSize) {
+        const chunk = uint8Array.slice(i, i + chunkSize);
+        binaryString += String.fromCharCode(...chunk);
+      }
+      
+      const base64 = btoa(binaryString);
       const mimeType = response.headers['content-type'] || 'image/jpeg';
       return `data:${mimeType};base64,${base64}`;
     } catch (error: any) {
@@ -644,8 +653,17 @@ class AdminService {
         { responseType: 'arraybuffer' }
       );
 
-      // Convert ArrayBuffer to base64 data URL
-      const base64 = btoa(String.fromCharCode(...new Uint8Array(response.data)));
+      // Convert ArrayBuffer to base64 data URL (handle large files)
+      const uint8Array = new Uint8Array(response.data);
+      let binaryString = '';
+      const chunkSize = 8192; // Process in 8KB chunks to avoid stack overflow
+      
+      for (let i = 0; i < uint8Array.length; i += chunkSize) {
+        const chunk = uint8Array.slice(i, i + chunkSize);
+        binaryString += String.fromCharCode(...chunk);
+      }
+      
+      const base64 = btoa(binaryString);
       const mimeType = response.headers['content-type'] || 'image/jpeg';
       return `data:${mimeType};base64,${base64}`;
     } catch (error: any) {
