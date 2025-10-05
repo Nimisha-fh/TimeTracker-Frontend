@@ -49,12 +49,12 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigation }) => {
     {
       id: 'pictures',
       label: 'Pictures',
-      icon: 'photo-library',
+      icon: 'photo',
       component: PictureGalleryTab,
     },
     {
       id: 'monitoring',
-      label: 'Monitoring',
+      label: 'Monitor',
       icon: 'dashboard',
       component: MonitoringTab,
     },
