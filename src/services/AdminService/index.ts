@@ -243,7 +243,9 @@ class AdminService {
   // Update activity
   async updateActivity(activityId: string, activityData: UpdateActivityRequest): Promise<ApiResponse<{ activity: AdminActivity }>> {
     try {
+      console.log(`[AdminService] Updating activity ${activityId} with data:`, activityData);
       const response = await this.axiosInstance.put(`/admin/activities/${activityId}`, activityData);
+      console.log(`[AdminService] Update activity response:`, response.data);
 
       return {
         success: response.data.success,
@@ -253,6 +255,8 @@ class AdminService {
       };
     } catch (error: any) {
       console.error("Update activity error:", error);
+      console.error("Error response:", error.response?.data);
+      console.error("Error status:", error.response?.status);
 
       const backendError = error.response?.data;
       const errorMessage =

@@ -243,6 +243,7 @@ const ActivityManagementTab: React.FC<ActivityManagementTabProps> = ({ navigatio
       if (!adminService) {
         throw new Error('AdminService not available');
       }
+      
       const updateRequest: UpdateActivityRequest = {
         name: formData.name.trim(),
         type: formData.type.trim().toLowerCase(),
@@ -250,6 +251,18 @@ const ActivityManagementTab: React.FC<ActivityManagementTabProps> = ({ navigatio
         requires_photo: formData.requires_photo,
       };
 
+      // Validate request data
+      if (!updateRequest.name || !updateRequest.type) {
+        Alert.alert('Error', 'Name and type are required');
+        return;
+      }
+
+      if (updateRequest.type.length < 2) {
+        Alert.alert('Error', 'Activity type must be at least 2 characters');
+        return;
+      }
+
+      console.log('Updating activity:', editingActivity.id, updateRequest);
       const response = await adminService.updateActivity(editingActivity.id, updateRequest);
       
       if (response.success && response.data) {
@@ -284,28 +297,50 @@ const ActivityManagementTab: React.FC<ActivityManagementTabProps> = ({ navigatio
         resetForm();
         Alert.alert('Success', 'Activity updated successfully (local)');
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Update activity error:', error);
-      // Fallback: Update local state when backend fails
-      console.log('Backend update failed, updating local state');
-      setActivities(prev => 
-        prev.map(activity => 
-          activity.id === editingActivity.id 
-            ? {
-                ...activity,
-                name: formData.name.trim(),
-                type: formData.type.trim().toLowerCase(),
-                requires_reason: formData.requires_reason,
-                requires_photo: formData.requires_photo,
-                updated_at: new Date().toISOString(),
-              }
-            : activity
-        )
+      
+      // Show specific error message to user
+      const errorMessage = error.response?.data?.message || 
+                          error.message || 
+                          'Failed to update activity';
+      const statusCode = error.response?.status;
+      
+      Alert.alert(
+        'Update Failed', 
+        `Error: ${errorMessage}${statusCode ? ` (${statusCode})` : ''}`,
+        [
+          {
+            text: 'Update Locally',
+            onPress: () => {
+              // Fallback: Update local state when backend fails
+              console.log('Backend update failed, updating local state');
+              setActivities(prev => 
+                prev.map(activity => 
+                  activity.id === editingActivity.id 
+                    ? {
+                        ...activity,
+                        name: formData.name.trim(),
+                        type: formData.type.trim().toLowerCase(),
+                        requires_reason: formData.requires_reason,
+                        requires_photo: formData.requires_photo,
+                        updated_at: new Date().toISOString(),
+                      }
+                    : activity
+                )
+              );
+              setShowEditModal(false);
+              setEditingActivity(null);
+              resetForm();
+              Alert.alert('Success', 'Activity updated locally (backend unavailable)');
+            }
+          },
+          {
+            text: 'Cancel',
+            style: 'cancel'
+          }
+        ]
       );
-      setShowEditModal(false);
-      setEditingActivity(null);
-      resetForm();
-      Alert.alert('Success', 'Activity updated successfully (local)');
     }
   };
 
