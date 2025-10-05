@@ -202,6 +202,7 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
       visible={showLightbox}
       animationType="fade"
       transparent={true}
+      onRequestClose={() => setShowLightbox(false)}
     >
       <View style={styles.lightboxOverlay}>
         <TouchableOpacity
@@ -212,7 +213,11 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
         </TouchableOpacity>
         
         {selectedPicture && (
-          <View style={styles.lightboxContent}>
+          <ScrollView 
+            style={styles.lightboxContent}
+            contentContainerStyle={styles.lightboxScrollContent}
+            showsVerticalScrollIndicator={false}
+          >
             <View style={styles.lightboxImageContainer}>
               {/* Mock full-size image - in real implementation, this would be the actual image */}
               <View style={styles.fullImagePlaceholder}>
@@ -264,7 +269,16 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
                 </Text>
               </View>
             </View>
-          </View>
+            
+            {/* Close Button */}
+            <TouchableOpacity
+              style={styles.lightboxCloseButton}
+              onPress={() => setShowLightbox(false)}
+            >
+              <Icon name="close" size={20} color={WHITE} />
+              <Text style={styles.lightboxCloseButtonText}>Close</Text>
+            </TouchableOpacity>
+          </ScrollView>
         )}
       </View>
     </Modal>
@@ -461,9 +475,10 @@ const styles = StyleSheet.create({
   },
   lightboxOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.9)',
+    backgroundColor: 'rgba(0, 0, 0, 0.8)',
     justifyContent: 'center',
     alignItems: 'center',
+    padding: horizontalScale(20),
   },
   lightboxClose: {
     position: 'absolute',
@@ -473,8 +488,12 @@ const styles = StyleSheet.create({
     padding: moderateScale(8),
   },
   lightboxContent: {
-    width: '90%',
-    maxHeight: '80%',
+    width: '100%',
+    maxHeight: '90%',
+    backgroundColor: 'transparent',
+  },
+  lightboxScrollContent: {
+    paddingBottom: verticalScale(20),
   },
   lightboxImageContainer: {
     backgroundColor: WHITE,
@@ -516,6 +535,22 @@ const styles = StyleSheet.create({
   lightboxValue: {
     fontSize: moderateScale(16),
     color: MEDIUM_GRAY,
+  },
+  lightboxCloseButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: PRIMARY_ORANGE,
+    borderRadius: moderateScale(8),
+    paddingVertical: verticalScale(12),
+    paddingHorizontal: horizontalScale(20),
+    marginTop: verticalScale(20),
+  },
+  lightboxCloseButtonText: {
+    color: WHITE,
+    fontSize: moderateScale(16),
+    fontWeight: 'bold',
+    marginLeft: horizontalScale(8),
   },
 });
 
