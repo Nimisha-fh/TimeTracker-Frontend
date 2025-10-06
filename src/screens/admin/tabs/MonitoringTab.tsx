@@ -19,7 +19,7 @@ import {
   WHITE,
   BLACK,
 } from '@/constants/colors';
-import { getAdminService, DashboardUser, SystemOverview, RecentUsersResponse } from '@/services/AdminService';
+import { getAdminService, DashboardUser, SystemOverview, ActiveUsersResponse } from '@/services/AdminService';
 import { formatDuration } from '@/utils/timeUtils';
 
 interface MonitoringTabProps {
@@ -28,7 +28,10 @@ interface MonitoringTabProps {
 
 const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
   const [overview, setOverview] = useState<SystemOverview | null>(null);
-  const [recentUsers, setRecentUsers] = useState<DashboardUser[]>([]);
+  const [users, setUsers] = useState<DashboardUser[]>([]);
+  const [currentlyActiveCount, setCurrentlyActiveCount] = useState(0);
+  const [recentlyLoggedInCount, setRecentlyLoggedInCount] = useState(0);
+  const [totalUsers, setTotalUsers] = useState(0);
   const [isEmpty, setIsEmpty] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -68,14 +71,36 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
       }
       
       if (activeUsersResponse.success && activeUsersResponse.data) {
-        const responseData = activeUsersResponse.data as RecentUsersResponse;
-        setRecentUsers(responseData.recent_users || []);
+        const responseData = activeUsersResponse.data as ActiveUsersResponse;
+        
+        // Enhanced debugging
+        console.log('🔍 [DEBUG] Full API response:', activeUsersResponse);
+        console.log('🔍 [DEBUG] Response data:', responseData);
+        console.log('🔍 [DEBUG] Users array:', responseData.users);
+        console.log('🔍 [DEBUG] User statuses:', responseData.users?.map(u => ({ username: u.username, status: u.status, activities: u.activities?.length || 0 })));
+        console.log('🔍 [DEBUG] Counts:', {
+          currently_logged_in_count: responseData.currently_logged_in_count,
+          recently_logged_in_count: responseData.recently_logged_in_count,
+          total_users: responseData.total_users,
+          empty_state: responseData.empty_state
+        });
+        
+        setUsers(responseData.users || []);
+        setCurrentlyActiveCount(responseData.currently_logged_in_count || 0);
+        setRecentlyLoggedInCount(responseData.recently_logged_in_count || 0);
+        setTotalUsers(responseData.total_users || 0);
         setIsEmpty(responseData.empty_state || false);
-        console.log('Recent users loaded:', responseData.recent_users?.length || 0, 'users, empty state:', responseData.empty_state);
+        console.log('✅ Active users loaded:', responseData.users?.length || 0, 'currently logged in:', responseData.currently_logged_in_count, 'recently logged in:', responseData.recently_logged_in_count);
       } else {
         // Fallback to empty state when backend not ready
-        console.log('Backend not ready, showing empty state');
-        setRecentUsers([]);
+        console.log('❌ Backend not ready, showing empty state');
+        console.log('❌ Response success:', activeUsersResponse.success);
+        console.log('❌ Response data:', activeUsersResponse.data);
+        console.log('❌ Response error:', activeUsersResponse.error);
+        setUsers([]);
+        setCurrentlyActiveCount(0);
+        setRecentlyLoggedInCount(0);
+        setTotalUsers(0);
         setIsEmpty(true);
       }
       
@@ -83,7 +108,10 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
     } catch (error) {
       console.error('Load monitoring data error:', error);
       // Ensure we have valid state even on error
-      setRecentUsers([]);
+      setUsers([]);
+      setCurrentlyActiveCount(0);
+      setRecentlyLoggedInCount(0);
+      setTotalUsers(0);
       setIsEmpty(true);
       Alert.alert('Error', 'Failed to load monitoring data');
     } finally {
@@ -125,45 +153,69 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
     </View>
   );
 
-  const renderActiveUserItem = (user: DashboardUser, index: number) => (
-    <View key={user.user_id || `recent-user-${index}`} style={styles.activeUserItem}>
-      <View style={styles.userAvatar}>
-        <Icon name="person" size={moderateScale(20)} color={WHITE} />
-      </View>
-      
-      <View style={styles.userInfo}>
-        <Text style={styles.userName}>
-          @{user.username}
-        </Text>
-        <Text style={styles.userDetails}>
-          Last login: {user.login_ago}
-        </Text>
+  const renderActiveUserItem = (user: DashboardUser, index: number) => {
+    const isCurrentlyLoggedIn = user.status === "currently_logged_in";
+    const hasActivities = user.activities && user.activities.length > 0;
+    
+    return (
+      <View key={user.user_id || `user-${index}`} style={styles.activeUserItem}>
+        <View style={styles.userAvatar}>
+          <Icon name="person" size={moderateScale(20)} color={WHITE} />
+        </View>
         
-        {user.current_activity ? (
-          <View style={styles.activityInfo}>
-            <Icon name="schedule" size={moderateScale(12)} color={PRIMARY_ORANGE} />
-            <Text style={styles.activityText}>
-              {user.current_activity.activity_name} • {user.current_activity.duration}
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.activityInfo}>
-            <Icon name="pause" size={moderateScale(12)} color={MEDIUM_GRAY} />
-            <Text style={styles.activityText}>
-              No current activity
-            </Text>
-          </View>
-        )}
+        <View style={styles.userInfo}>
+          <Text style={styles.userName}>
+            @{user.username}
+          </Text>
+          <Text style={styles.userDetails}>
+            Logged in {user.login_ago}
+          </Text>
+          
+          {hasActivities ? (
+            <View style={styles.activitiesContainer}>
+              {user.activities.slice(0, 3).map((activity, activityIndex) => (
+                <View key={activityIndex} style={styles.activityInfo}>
+                  <Icon 
+                    name={activity.status === "Active" ? "schedule" : "history"} 
+                    size={moderateScale(12)} 
+                    color={activity.status === "Active" ? PRIMARY_ORANGE : MEDIUM_GRAY} 
+                  />
+                  <Text style={styles.activityText}>
+                    {activity.activity_name} • {activity.duration}
+                  </Text>
+                  <Text style={styles.activityStatus}>
+                    {activity.status}
+                  </Text>
+                </View>
+              ))}
+              {user.activities.length > 3 && (
+                <Text style={styles.moreActivities}>
+                  +{user.activities.length - 3} more activities
+                </Text>
+              )}
+            </View>
+          ) : (
+            <View style={styles.activityInfo}>
+              <Icon name="pause" size={moderateScale(12)} color={MEDIUM_GRAY} />
+              <Text style={styles.activityText}>
+                No activities today
+              </Text>
+            </View>
+          )}
+        </View>
+        
+        <View style={styles.statusIndicator}>
+          <View style={[
+            styles.statusDot, 
+            { backgroundColor: isCurrentlyLoggedIn ? '#4CAF50' : '#FF9800' }
+          ]} />
+          <Text style={styles.statusText}>
+            {isCurrentlyLoggedIn ? 'Active' : 'Recent'}
+          </Text>
+        </View>
       </View>
-      
-      <View style={styles.statusIndicator}>
-        <View style={[
-          styles.statusDot, 
-          { backgroundColor: user.current_activity?.status === 'active' ? '#4CAF50' : '#FF9800' }
-        ]} />
-      </View>
-    </View>
-  );
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -180,7 +232,7 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
           </TouchableOpacity>
         </View>
         <Text style={styles.headerSubtitle}>
-          Users who logged in within last 24 hours
+          Active & Recent Users • {currentlyActiveCount} Currently Logged In, {recentlyLoggedInCount} Recently Logged In
         </Text>
         {lastUpdated && (
           <Text style={styles.lastUpdated}>
@@ -255,27 +307,27 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
               </View>
             )}
 
-            {/* Recent Users */}
+            {/* Active & Recent Users */}
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Recently Logged In Users</Text>
+                <Text style={styles.sectionTitle}>Active & Recent Users</Text>
                 <View style={styles.activeUsersCount}>
                   <Icon name="person" size={moderateScale(16)} color={PRIMARY_ORANGE} />
-                  <Text style={styles.activeUsersCountText}>{recentUsers?.length || 0}</Text>
+                  <Text style={styles.activeUsersCountText}>{totalUsers}</Text>
                 </View>
               </View>
               
-              {isEmpty || !recentUsers || recentUsers.length === 0 ? (
+              {isEmpty || !users || users.length === 0 ? (
                 <View style={styles.emptyContainer}>
                   <Icon name="person-off" size={moderateScale(32)} color={MEDIUM_GRAY} />
-                  <Text style={styles.emptyText}>No recent users</Text>
+                  <Text style={styles.emptyText}>No active or recent users</Text>
                   <Text style={styles.emptySubtext}>
-                    Users who logged in within the last 24 hours will appear here
+                    Users with current activities or recent logins will appear here
                   </Text>
                 </View>
               ) : (
                 <View style={styles.activeUsersList}>
-                  {recentUsers?.map((user, index) => renderActiveUserItem(user, index))}
+                  {users?.map((user, index) => renderActiveUserItem(user, index))}
                 </View>
               )}
             </View>
@@ -451,6 +503,27 @@ const styles = StyleSheet.create({
     width: moderateScale(12),
     height: moderateScale(12),
     borderRadius: moderateScale(6),
+    marginBottom: verticalScale(2),
+  },
+  statusText: {
+    fontSize: moderateScale(10),
+    color: WHITE,
+    fontWeight: 'bold',
+    textAlign: 'center',
+  },
+  activityStatus: {
+    fontSize: moderateScale(10),
+    color: MEDIUM_GRAY,
+    marginTop: verticalScale(2),
+  },
+  activitiesContainer: {
+    marginTop: verticalScale(4),
+  },
+  moreActivities: {
+    fontSize: moderateScale(10),
+    color: PRIMARY_ORANGE,
+    fontStyle: 'italic',
+    marginTop: verticalScale(4),
   },
   emptyContainer: {
     alignItems: 'center',

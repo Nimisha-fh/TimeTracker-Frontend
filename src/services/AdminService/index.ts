@@ -40,24 +40,29 @@ export interface AdminLoginResponse {
 }
 
 // New Dashboard Interfaces
+export interface UserActivity {
+  activity_name: string;
+  duration: string;
+  status: string;
+  start_time: string;
+  end_time: string | null;
+}
+
 export interface DashboardUser {
   user_id: string;
   username: string;
+  status: "currently_logged_in" | "recently_logged_in";
   last_login: string;
   login_ago: string;
-  current_activity?: {
-    activity_name: string;
-    activity_type: string;
-    start_time: string;
-    duration: string;
-    status: string;
-  };
+  activities: UserActivity[];
 }
 
-export interface RecentUsersResponse {
-  recent_users: DashboardUser[];
+export interface ActiveUsersResponse {
+  users: DashboardUser[];
+  currently_logged_in_count: number;
+  recently_logged_in_count: number;
+  total_users: number;
   empty_state: boolean;
-  total_recent_users: number;
   message?: string;
 }
 
@@ -700,27 +705,37 @@ class AdminService {
     }
   }
 
-  // Get recent users (updated API)
-  async getDashboardActiveUsers(): Promise<ApiResponse<RecentUsersResponse>> {
+  // Get active and recent users (updated API)
+  async getDashboardActiveUsers(): Promise<ApiResponse<ActiveUsersResponse>> {
     try {
-      console.log(`[AdminService] Getting recent users from monitoring API`);
+      console.log(`[AdminService] Getting active and recent users from monitoring API`);
       const response = await this.axiosInstance.get("/admin/dashboard/monitoring/active-users");
-      console.log(`[AdminService] Recent users response:`, response.data);
+      
+      // Enhanced debugging
+      console.log(`[AdminService] Raw response:`, response);
+      console.log(`[AdminService] Response status:`, response.status);
+      console.log(`[AdminService] Response data:`, response.data);
+      console.log(`[AdminService] Response data structure:`, {
+        success: response.data.success,
+        hasData: !!response.data.data,
+        dataKeys: response.data.data ? Object.keys(response.data.data) : 'no data',
+        message: response.data.message
+      });
 
       return {
         success: response.data.success,
-        data: response.data,
+        data: response.data.data, // The actual data is in response.data.data
         message: response.data.message,
         customCode: response.data.custom_code,
       };
     } catch (error: any) {
-      console.error("Get dashboard recent users error:", error);
+      console.error("Get dashboard active users error:", error);
       console.error("Error response:", error.response?.data);
       console.error("Error status:", error.response?.status);
 
       const backendError = error.response?.data;
       const errorMessage =
-        backendError?.message || error.message || "Failed to get recent users";
+        backendError?.message || error.message || "Failed to get active users";
       const customCode = backendError?.custom_code;
 
       return {

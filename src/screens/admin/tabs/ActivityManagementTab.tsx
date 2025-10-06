@@ -389,17 +389,43 @@ const ActivityManagementTab: React.FC<ActivityManagementTabProps> = ({ navigatio
       if (!adminService) {
         throw new Error('AdminService not available');
       }
+      
+      // Try to delete from backend first
       const response = await adminService.deleteActivity(activityId);
       
       if (response.success) {
+        // Backend deletion successful - remove from local state
         setActivities(prev => prev.filter(activity => activity.id !== activityId));
         Alert.alert('Success', 'Activity deleted successfully');
+      } else if (response.status === 404) {
+        // Activity doesn't exist on backend (likely a mock activity)
+        // Check if it exists in local state and remove it
+        const activityExists = activities.some(activity => activity.id === activityId);
+        if (activityExists) {
+          setActivities(prev => prev.filter(activity => activity.id !== activityId));
+          Alert.alert('Success', 'Mock activity removed from local state');
+        } else {
+          Alert.alert('Error', 'Activity not found');
+        }
       } else {
+        // Other backend errors
         Alert.alert('Error', response.error || 'Failed to delete activity');
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Delete activity error:', error);
-      Alert.alert('Error', 'Failed to delete activity');
+      
+      // Handle 404 specifically (mock activity case)
+      if (error.response?.status === 404) {
+        const activityExists = activities.some(activity => activity.id === activityId);
+        if (activityExists) {
+          setActivities(prev => prev.filter(activity => activity.id !== activityId));
+          Alert.alert('Success', 'Mock activity removed from local state');
+        } else {
+          Alert.alert('Error', 'Activity not found');
+        }
+      } else {
+        Alert.alert('Error', 'Failed to delete activity');
+      }
     }
   };
 
@@ -423,11 +449,25 @@ const ActivityManagementTab: React.FC<ActivityManagementTabProps> = ({ navigatio
     });
   };
 
+  // Helper function to detect mock activities (created when backend was unavailable)
+  const isMockActivity = (activityId: string): boolean => {
+    // Mock activities have IDs that are timestamps (13 digits) or simple strings like "1", "2", "3"
+    // Real backend activities typically have UUIDs or other structured IDs
+    return /^\d{10,13}$/.test(activityId) || /^[1-9]\d*$/.test(activityId);
+  };
+
   const renderActivityItem = (activity: AdminActivity, index: number) => (
     <View key={activity.id || `activity-${index}`} style={[styles.activityItem, !activity.is_active && styles.inactiveActivityItem]}>
       <View style={styles.activityInfo}>
         <View style={styles.activityHeader}>
-          <Text style={[styles.activityName, !activity.is_active && styles.inactiveText]}>{activity.name}</Text>
+          <View style={styles.activityNameContainer}>
+            <Text style={[styles.activityName, !activity.is_active && styles.inactiveText]}>{activity.name}</Text>
+            {isMockActivity(activity.id) && (
+              <View style={styles.mockBadge}>
+                <Text style={styles.mockBadgeText}>Mock</Text>
+              </View>
+            )}
+          </View>
           <View style={[styles.statusBadge, activity.is_active ? styles.activeBadge : styles.inactiveBadge]}>
             <Text style={styles.statusText}>{activity.is_active ? 'Active' : 'Inactive'}</Text>
           </View>
@@ -510,34 +550,10 @@ const ActivityManagementTab: React.FC<ActivityManagementTabProps> = ({ navigatio
             </View>
 
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>API Type *</Text>
-              <View style={styles.typeSelector}>
-                {activityTypes && activityTypes.length > 0 ? activityTypes.map((type, index) => {
-                  const typeString = typeof type === 'string' ? type : (type?.type || type?.name || String(type));
-                  return (
-                    <TouchableOpacity
-                      key={`type-${index}-${typeString}`}
-                      style={[
-                        styles.typeOption,
-                        formData.type === typeString && styles.selectedTypeOption
-                      ]}
-                      onPress={() => setFormData(prev => ({ ...prev, type: typeString }))}
-                    >
-                      <Text style={[
-                        styles.typeOptionText,
-                        formData.type === typeString && styles.selectedTypeOptionText
-                      ]}>
-                        {typeString}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                }) : (
-                  <Text style={styles.loadingText}>Loading activity types...</Text>
-                )}
-              </View>
+              <Text style={styles.inputLabel}>Activity Type *</Text>
               <TextInput
                 style={styles.textInput}
-                placeholder="Or enter custom type"
+                placeholder="e.g., phone_call, email_work, assembly"
                 value={formData.type}
                 onChangeText={(text) => setFormData(prev => ({ ...prev, type: text }))}
                 autoCapitalize="none"
@@ -634,7 +650,15 @@ const ActivityManagementTab: React.FC<ActivityManagementTabProps> = ({ navigatio
 
         {/* Activities List */}
         <View style={styles.activitiesContainer}>
-          <Text style={styles.sectionTitle}>Current Activities ({activities.length})</Text>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Current Activities ({activities.length})</Text>
+            {activities.some(activity => isMockActivity(activity.id)) && (
+              <View style={styles.mockInfoContainer}>
+                <Icon name="info" size={16} color={PRIMARY_ORANGE} />
+                <Text style={styles.mockInfoText}>Activities with "Mock" badge exist only locally</Text>
+              </View>
+            )}
+          </View>
           {activities.length === 0 ? (
             <View style={styles.emptyContainer}>
               <Icon name="folder-open" size={48} color={MEDIUM_GRAY} />
@@ -714,11 +738,30 @@ const styles = StyleSheet.create({
   activitiesContainer: {
     marginBottom: verticalScale(20),
   },
+  sectionHeader: {
+    marginBottom: verticalScale(16),
+  },
   sectionTitle: {
     fontSize: moderateScale(18),
     fontWeight: 'bold',
     color: WHITE,
-    marginBottom: verticalScale(16),
+    marginBottom: verticalScale(8),
+  },
+  mockInfoContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 152, 0, 0.1)',
+    borderRadius: moderateScale(8),
+    paddingHorizontal: horizontalScale(12),
+    paddingVertical: verticalScale(8),
+    borderLeftWidth: 3,
+    borderLeftColor: PRIMARY_ORANGE,
+  },
+  mockInfoText: {
+    fontSize: moderateScale(12),
+    color: PRIMARY_ORANGE,
+    marginLeft: horizontalScale(6),
+    fontStyle: 'italic',
   },
   emptyContainer: {
     alignItems: 'center',
@@ -760,6 +803,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: verticalScale(4),
+  },
+  activityNameContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: horizontalScale(8),
+  },
+  mockBadge: {
+    backgroundColor: '#FF9800',
+    borderRadius: moderateScale(8),
+    paddingHorizontal: horizontalScale(6),
+    paddingVertical: verticalScale(2),
+    marginLeft: horizontalScale(8),
+  },
+  mockBadgeText: {
+    color: WHITE,
+    fontSize: moderateScale(10),
+    fontWeight: 'bold',
   },
   statusBadge: {
     paddingHorizontal: horizontalScale(8),
@@ -884,33 +945,6 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(16),
     color: BLACK,
     marginTop: verticalScale(8),
-  },
-  typeSelector: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginBottom: verticalScale(8),
-  },
-  typeOption: {
-    paddingHorizontal: horizontalScale(12),
-    paddingVertical: verticalScale(8),
-    marginRight: horizontalScale(8),
-    marginBottom: verticalScale(8),
-    borderRadius: moderateScale(8),
-    borderWidth: 1,
-    borderColor: LIGHT_GRAY,
-    backgroundColor: WHITE,
-  },
-  selectedTypeOption: {
-    backgroundColor: PRIMARY_ORANGE,
-    borderColor: PRIMARY_ORANGE,
-  },
-  typeOptionText: {
-    fontSize: moderateScale(14),
-    color: BLACK,
-  },
-  selectedTypeOptionText: {
-    color: WHITE,
-    fontWeight: 'bold',
   },
   switchGroup: {
     flexDirection: 'row',
