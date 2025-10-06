@@ -21,6 +21,7 @@ import {
 } from '@/constants/colors';
 import { getAdminService, DashboardUser, SystemOverview, ActiveUsersResponse } from '@/services/AdminService';
 import { formatDuration } from '@/utils/timeUtils';
+import UserActivityTimelineModal from '@/components/UserActivityTimelineModal';
 
 interface MonitoringTabProps {
   navigation: any;
@@ -36,6 +37,8 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [selectedUser, setSelectedUser] = useState<DashboardUser | null>(null);
+  const [showTimelineModal, setShowTimelineModal] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -125,6 +128,16 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
     setRefreshing(false);
   };
 
+  const handleUserPress = (user: DashboardUser) => {
+    setSelectedUser(user);
+    setShowTimelineModal(true);
+  };
+
+  const handleCloseTimelineModal = () => {
+    setShowTimelineModal(false);
+    setSelectedUser(null);
+  };
+
   const getSystemHealthColor = (health: string) => {
     switch (health.toLowerCase()) {
       case 'healthy': return '#4CAF50';
@@ -158,15 +171,23 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
     const hasActivities = user.activities && user.activities.length > 0;
     
     return (
-      <View key={user.user_id || `user-${index}`} style={styles.activeUserItem}>
+      <TouchableOpacity 
+        key={user.user_id || `user-${index}`} 
+        style={styles.activeUserItem}
+        onPress={() => handleUserPress(user)}
+        activeOpacity={0.7}
+      >
         <View style={styles.userAvatar}>
           <Icon name="person" size={moderateScale(20)} color={WHITE} />
         </View>
         
         <View style={styles.userInfo}>
-          <Text style={styles.userName}>
-            @{user.username}
-          </Text>
+          <View style={styles.userNameContainer}>
+            <Text style={styles.userName}>
+              @{user.username}
+            </Text>
+            <Icon name="chevron-right" size={16} color={MEDIUM_GRAY} />
+          </View>
           <Text style={styles.userDetails}>
             Logged in {user.login_ago}
           </Text>
@@ -213,12 +234,13 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
             {isCurrentlyLoggedIn ? 'Active' : 'Recent'}
           </Text>
         </View>
-      </View>
+      </TouchableOpacity>
     );
   };
 
   return (
-    <View style={styles.container}>
+    <>
+      <View style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerTop}>
@@ -332,9 +354,17 @@ const MonitoringTab: React.FC<MonitoringTabProps> = ({ navigation }) => {
               )}
             </View>
           </>
-        )}
-      </ScrollView>
-    </View>
+          )}
+        </ScrollView>
+      </View>
+
+      {/* Timeline Modal */}
+      <UserActivityTimelineModal
+        visible={showTimelineModal}
+        user={selectedUser}
+        onClose={handleCloseTimelineModal}
+      />
+    </>
   );
 };
 
@@ -475,11 +505,17 @@ const styles = StyleSheet.create({
   userInfo: {
     flex: 1,
   },
+  userNameContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: verticalScale(2),
+  },
   userName: {
     fontSize: moderateScale(16),
     fontWeight: 'bold',
     color: BLACK,
-    marginBottom: verticalScale(2),
+    flex: 1,
   },
   userDetails: {
     fontSize: moderateScale(12),
