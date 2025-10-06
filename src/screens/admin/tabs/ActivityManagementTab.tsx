@@ -644,7 +644,7 @@ const ActivityManagementTab: React.FC<ActivityManagementTabProps> = ({ navigatio
           style={styles.addButton}
           onPress={() => setShowCreateModal(true)}
         >
-          <Icon name="add" size={24} color={WHITE} />
+          <Icon name="add" size={20} color={WHITE} />
           <Text style={styles.addButtonText}>Add New Activity</Text>
         </TouchableOpacity>
 
@@ -724,14 +724,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: PRIMARY_ORANGE,
-    borderRadius: moderateScale(12),
-    paddingVertical: verticalScale(16),
-    marginBottom: verticalScale(20),
-    marginTop: verticalScale(20),
+    borderRadius: moderateScale(10),
+    paddingVertical: verticalScale(12),
+    marginBottom: verticalScale(16),
+    marginTop: verticalScale(16),
   },
   addButtonText: {
     color: WHITE,
-    fontSize: moderateScale(16),
+    fontSize: moderateScale(14),
     fontWeight: 'bold',
     marginLeft: horizontalScale(8),
   },

@@ -502,8 +502,8 @@ const styles = StyleSheet.create({
   chartContainer: {
     flex: 1,
     backgroundColor: WHITE,
-    paddingHorizontal: horizontalScale(20),
-    paddingVertical: verticalScale(16),
+    paddingHorizontal: horizontalScale(12),
+    paddingVertical: verticalScale(12),
   },
   chartTitle: {
     fontSize: moderateScale(16),

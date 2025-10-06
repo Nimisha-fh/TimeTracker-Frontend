@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
     marginRight: horizontalScale(4),
   },
   tabText: {
-    fontSize: moderateScale(10),
+    fontSize: moderateScale(15),
     fontWeight: '600',
     color: MEDIUM_GRAY,
     textAlign: 'center',
