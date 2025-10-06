@@ -289,9 +289,9 @@ const UserActivityTimelineModal: React.FC<UserActivityTimelineModalProps> = ({
         {/* Chart area */}
         <View style={styles.chartArea}>
           {/* Grid lines */}
-          <View style={[styles.gridLine, { top: 0 }]} />
-          <View style={[styles.gridLine, { top: chartHeight / 2 }]} />
-          <View style={[styles.gridLine, { top: chartHeight }]} />
+          <View style={[styles.gridLine, styles.gridLineHorizontal, { top: 0 }]} />
+          <View style={[styles.gridLine, styles.gridLineHorizontal, { top: chartHeight / 2 }]} />
+          <View style={[styles.gridLine, styles.gridLineHorizontal, { top: chartHeight }]} />
 
           {/* Bars */}
           <View style={styles.barsContainer}>
@@ -537,7 +537,7 @@ const styles = StyleSheet.create({
   },
   yAxisLabel: {
     fontSize: moderateScale(10),
-    color: MEDIUM_GRAY,
+    color: DARK_GRAY,
     textAlign: 'right',
   },
   chartArea: {
@@ -552,7 +552,10 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 1,
-    backgroundColor: '#E9ECEF',
+    backgroundColor: MEDIUM_GRAY,
+  },
+  gridLineHorizontal: {
+    backgroundColor: '#E9ECEF', // Lighter for horizontal reference lines
   },
   barsContainer: {
     position: 'absolute',
@@ -592,7 +595,7 @@ const styles = StyleSheet.create({
   xAxisLabel: {
     position: 'absolute',
     fontSize: moderateScale(10),
-    color: MEDIUM_GRAY,
+    color: DARK_GRAY,
     textAlign: 'center',
     width: horizontalScale(60),
     top: verticalScale(10),
