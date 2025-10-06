@@ -167,6 +167,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         if (__DEV__) {
           console.log(`🔍 [DEV] Loaded ${response.data.activities.length} admin activities:`, response.data.activities);
           console.log(`🔍 [DEV] Initialized activities state:`, initialActivities);
+          
+          // Check specifically for call activity
+          const callActivity = response.data.activities.find(a => a.name === "call");
+          if (callActivity) {
+            console.log(`🔍 [DEV] Call activity found:`, callActivity);
+          } else {
+            console.log(`🔍 [DEV] Call activity NOT found in API response`);
+          }
         }
       } else {
         // Use fallback activities if no admin activities available
@@ -799,7 +807,15 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       setActivities(prev => {
         const updated = { ...prev };
         Object.keys(updated).forEach(key => {
-          updated[key] = { id: null, isActive: false, time: 0, startTime: null, isSelected: false };
+          updated[key] = { 
+            id: null, 
+            isActive: false, 
+            time: 0, 
+            startTime: null, 
+            isSelected: false,
+            requiresReason: prev[key]?.requiresReason,  // Preserve requirement settings
+            requiresImage: prev[key]?.requiresImage     // Preserve requirement settings
+          };
         });
         return updated;
       });
@@ -1013,15 +1029,12 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           needsReason,
           needsPhoto,
           targetActivityState,
-          allActivities: activities
+          allActivities: activities,
+          activityName: activity,
+          foundActivity: !!targetActivityState,
+          requiresReasonValue: targetActivityState?.requiresReason,
+          requiresImageValue: targetActivityState?.requiresImage
         });
-      }
-      
-      // FORCE MODAL FOR TESTING - Remove this after fixing
-      if (activity === "Complex Task" || activity === "Test Activity with Requirements" || activity === "Tea blasting" || activity === "Quality Check") {
-        setSelectedActivityForRequirements(activity);
-        setRequirementsModalVisible(true);
-        return;
       }
       
       if (needsReason || needsPhoto) {
