@@ -34,6 +34,9 @@ import {
   epochToBerlinDateWithDay 
 } from "@/utils/timeUtils";
 import { devReport } from "@/utils/devReport";
+import { calculateBufferTime } from "@/utils/analyticsUtils";
+import { generateActivityPDFReport } from "@/utils/pdfReportGenerator";
+import { useAppSelector } from "@/store/hooks";
 
 /**
  * Helper function to detect if an activity is auto-started
@@ -85,8 +88,10 @@ const AnalyticsScreen: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [showActivityModal, setShowActivityModal] = useState(false);
   const [selectedActivity, setSelectedActivity] = useState<any>(null);
+  const [isExportingPDF, setIsExportingPDF] = useState(false);
 
   const activityLogsService = useActivityLogsService();
+  const { user } = useAppSelector((state) => state.auth);
 
   useEffect(() => {
     fetchDayLogs();
@@ -148,6 +153,46 @@ const AnalyticsScreen: React.FC = () => {
   const handleActivityPress = (activity: any) => {
     setSelectedActivity(activity);
     setShowActivityModal(true);
+  };
+
+  const handleExportPDF = async () => {
+    if (!dayLogs || !dayLogs.workday) {
+      Alert.alert(
+        "No Data",
+        "No workday data available to export. Please ensure there is activity data for the selected date.",
+        [{ text: "OK" }]
+      );
+      return;
+    }
+
+    try {
+      setIsExportingPDF(true);
+      
+      if (__DEV__) {
+        devReport.trackUiAction("AnalyticsScreen", "Export PDF", "handleExportPDF");
+      }
+
+      await generateActivityPDFReport({
+        dayLogs,
+        getActivityName,
+        username: user?.username || 'User',
+      });
+
+      Alert.alert(
+        "Success",
+        "PDF report generated successfully! You can now view or share it.",
+        [{ text: "OK" }]
+      );
+    } catch (error: any) {
+      console.error("Error exporting PDF:", error);
+      Alert.alert(
+        "Export Failed",
+        `Failed to generate PDF report: ${error.message || 'Unknown error'}`,
+        [{ text: "OK" }]
+      );
+    } finally {
+      setIsExportingPDF(false);
+    }
   };
 
   const getActivityIcon = (activityType: string) => {
@@ -401,6 +446,14 @@ const AnalyticsScreen: React.FC = () => {
     
     const totalDuration = formatDuration(recalculatedTotalDuration);
     
+    // Calculate buffer time analysis
+    const bufferAnalysis = calculateBufferTime(dayLogs, getActivityName);
+    
+    // Calculate workday total duration
+    const workdayTotalSeconds = dayLogs.workday?.end_ts && dayLogs.workday?.start_ts
+      ? Math.floor((dayLogs.workday.end_ts - dayLogs.workday.start_ts) / 1000)
+      : 0;
+    
     // Debug activity duration calculation
     console.log('🔍 Activity duration debug - BACKEND DATA:', {
       summary_total_duration_seconds: summary.total_duration_seconds,
@@ -416,16 +469,55 @@ const AnalyticsScreen: React.FC = () => {
         end_ts: activity.end_ts,
         duration_seconds: activity.duration_seconds,
         calculated_duration: calculateActivityDuration(activity)
-      }))
+      })),
+      buffer_analysis: bufferAnalysis
     });
 
     return (
       <View style={styles.summaryContainer}>
-        <Text style={styles.summaryTitle}>Activity Summary</Text>
+        <Text style={styles.summaryTitle}>Time Analysis</Text>
+        
+        {/* Workday Total */}
+        {workdayTotalSeconds > 0 && (
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>Total Workday:</Text>
+            <Text style={styles.summaryValue}>{formatDuration(workdayTotalSeconds)}</Text>
+          </View>
+        )}
+        
+        {/* Active Time */}
         <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Total Duration:</Text>
-          <Text style={styles.summaryValue}>{totalDuration}</Text>
+          <Text style={styles.summaryLabel}>Active Time:</Text>
+          <Text style={[styles.summaryValue, { color: '#4CAF50' }]}>
+            {totalDuration}
+            {bufferAnalysis && ` (${bufferAnalysis.activePercentage.toFixed(1)}%)`}
+          </Text>
         </View>
+        
+        {/* Buffer/Idle Time */}
+        {bufferAnalysis && bufferAnalysis.totalBufferSeconds > 0 && (
+          <View style={styles.summaryRow}>
+            <Text style={styles.summaryLabel}>Buffer/Idle Time:</Text>
+            <Text style={[styles.summaryValue, { color: '#FF9800' }]}>
+              {formatDuration(bufferAnalysis.totalBufferSeconds)} ({bufferAnalysis.bufferPercentage.toFixed(1)}%)
+            </Text>
+          </View>
+        )}
+        
+        {/* Activity Gaps Info */}
+        {bufferAnalysis && bufferAnalysis.gaps.length > 0 && (
+          <View style={styles.gapsInfoRow}>
+            <Icon name="info-outline" type="ionicon" size={16} color={MEDIUM_GRAY} />
+            <Text style={styles.gapsInfoText}>
+              {bufferAnalysis.gaps.length} activity gap{bufferAnalysis.gaps.length > 1 ? 's' : ''} detected
+            </Text>
+          </View>
+        )}
+        
+        {/* Activity Breakdown */}
+        <View style={styles.summaryDivider} />
+        <Text style={styles.summarySubtitle}>Activity Breakdown</Text>
+        
         {(summary.by_type ?? []).map((typeSummary, index) => (
           <View key={index} style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>
@@ -451,10 +543,32 @@ const AnalyticsScreen: React.FC = () => {
         }
       >
         <View style={styles.header}>
-          <Text style={styles.title}>Daily Analytics</Text>
-          <Text style={styles.subtitle}>
-            View your work activities and time breakdown
-          </Text>
+          <View style={styles.headerContent}>
+            <View style={styles.headerText}>
+              <Text style={styles.title}>Daily Analytics</Text>
+              <Text style={styles.subtitle}>
+                View your work activities and time breakdown
+              </Text>
+            </View>
+            {dayLogs?.workday && (
+              <TouchableOpacity
+                style={styles.exportButton}
+                onPress={handleExportPDF}
+                disabled={isExportingPDF}
+                activeOpacity={0.7}
+              >
+                <Icon
+                  name={isExportingPDF ? "hourglass-outline" : "document-text-outline"}
+                  type="ionicon"
+                  size={20}
+                  color={WHITE}
+                />
+                <Text style={styles.exportButtonText}>
+                  {isExportingPDF ? "Generating..." : "Export PDF"}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
 
         {renderDatePicker()}
@@ -585,6 +699,15 @@ const styles = StyleSheet.create({
   header: {
     marginBottom: verticalScale(20),
   },
+  headerContent: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: horizontalScale(12),
+  },
+  headerText: {
+    flex: 1,
+  },
   title: {
     fontSize: moderateScale(24),
     fontWeight: "bold",
@@ -595,6 +718,28 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(16),
     color: MEDIUM_GRAY,
     lineHeight: moderateScale(22),
+  },
+  exportButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: PRIMARY_ORANGE,
+    paddingHorizontal: horizontalScale(16),
+    paddingVertical: verticalScale(10),
+    borderRadius: moderateScale(8),
+    gap: horizontalScale(6),
+    shadowColor: BLACK,
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  exportButtonText: {
+    color: WHITE,
+    fontSize: moderateScale(13),
+    fontWeight: "600",
   },
   datePickerContainer: {
     marginBottom: verticalScale(20),
@@ -714,6 +859,34 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(14),
     fontWeight: "500",
     color: DARK_GRAY,
+  },
+  summarySubtitle: {
+    fontSize: moderateScale(15),
+    fontWeight: "600",
+    color: DARK_GRAY,
+    marginTop: verticalScale(8),
+    marginBottom: verticalScale(8),
+  },
+  summaryDivider: {
+    height: 1,
+    backgroundColor: LIGHT_GRAY,
+    marginVertical: verticalScale(12),
+  },
+  gapsInfoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: verticalScale(8),
+    paddingHorizontal: horizontalScale(12),
+    backgroundColor: '#FFF3E0',
+    borderRadius: moderateScale(8),
+    marginTop: verticalScale(8),
+    gap: horizontalScale(8),
+  },
+  gapsInfoText: {
+    fontSize: moderateScale(12),
+    color: '#F57C00',
+    fontWeight: "500",
+    flex: 1,
   },
   sectionTitle: {
     fontSize: moderateScale(18),
