@@ -153,7 +153,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           initialActivities[activity.name] = {
             id: null,
             isActive: false,
-            time: 0,
+            time: activities[activity.name]?.time || 0, // Preserve existing timer
             startTime: null,
             isSelected: false,
             requiresReason: activity.requires_reason,
@@ -229,7 +229,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           initialActivities[activity.name] = {
             id: null,
             isActive: false,
-            time: 0,
+            time: activities[activity.name]?.time || 0, // Preserve existing timer
             startTime: null,
             isSelected: false,
             requiresReason: activity.requires_reason,
@@ -298,7 +298,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         initialActivities[activity.name] = {
           id: null,
           isActive: false,
-          time: 0,
+          time: activities[activity.name]?.time || 0, // Preserve existing timer
           startTime: null,
           isSelected: false,
           requiresReason: activity.requires_reason,
@@ -931,7 +931,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               ...prev[activityName],
               isActive: true,
               id: activeActivity.id,
-              startTime: activeActivity.start_ts
+              // Only update startTime if we don't have a local timer running
+              startTime: prev[activityName]?.startTime || activeActivity.start_ts
             }
           }));
           
@@ -989,6 +990,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         if (__DEV__) {
           console.log(`🔍 [DEV] Ending current activity: ${currentActivity} before starting: ${activity}`);
         }
+        
         
         const endResult = await endCurrentActivity();
         if (!endResult) {
