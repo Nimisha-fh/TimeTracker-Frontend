@@ -1,0 +1,64 @@
+Hi,
+
+We have a critical timestamp issue in the activity tracking API. The frontend is sending exact user click timestamps, but they're not being saved correctly.
+
+## The Problem:
+
+When a user clicks an activity button, the frontend sends:
+```
+POST /activities/start
+{
+  "start_ts": 1730042400000  // Exact moment user clicked (epoch milliseconds)
+}
+```
+
+But in the database, we're seeing different timestamps - either the workday start time or the previous activity's end time, instead of the user's actual click time.
+
+## What's Needed:
+
+The backend MUST:
+1. Accept the `start_ts` value from the frontend request
+2. Save it UNCHANGED to the database (don't override it)
+3. Return the SAME value in the response
+
+## Test It:
+
+Add this logging to your activity start endpoint:
+
+```python
+frontend_timestamp = request.data.get('start_ts')
+print(f"RECEIVED: {frontend_timestamp}")
+print(f"SAVING: {activity.start_ts}")
+print(f"RETURNING: {response_start_ts}")
+```
+
+These three values MUST be identical. If they're different, that's the bug.
+
+## Why It Matters:
+
+Right now, if a user:
+- Starts workday at 8:00 AM
+- Waits 30 minutes
+- Clicks activity at 8:30 AM
+
+The database shows the activity started at 8:00 AM (wrong!), which includes 30 minutes of idle time in the activity duration.
+
+## Quick Fix:
+
+```python
+# CORRECT:
+start_ts = request.data.get('start_ts')
+activity.start_ts = start_ts  # Use frontend value
+
+# WRONG (don't do this):
+activity.start_ts = datetime.now()  # Server time
+activity.start_ts = workday.start_ts  # Workday time
+activity.start_ts = last_activity.end_ts  # Previous activity
+```
+
+Can you check if the backend is overriding the `start_ts` value? 
+
+See the attached MESSAGE_TO_BACKEND_DEVELOPER.md for full technical details.
+
+Thanks!
+

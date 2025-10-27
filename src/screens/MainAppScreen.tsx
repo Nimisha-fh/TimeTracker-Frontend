@@ -1407,6 +1407,13 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       console.log('🔍 /activities/start request payload:', requestPayload);
       console.log('🚀 Calling /activities/start API...');
       
+      // 🔍 DEBUG: Log exact timestamps for backend verification
+      console.log('═══════════════════════════════════════════════════');
+      console.log('🔍 FRONTEND SENDING start_ts:', startTime);
+      console.log('🔍 FRONTEND start_ts as date:', new Date(startTime).toISOString());
+      console.log('🔍 FRONTEND current time:', Date.now());
+      console.log('═══════════════════════════════════════════════════');
+      
       let response;
       try {
         response = await activitiesService.startActivity(
@@ -1417,6 +1424,21 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           finalPhotoUrl
         );
         console.log('🚀 /activities/start response received:', response);
+        
+        // 🔍 DEBUG: Verify backend returned same timestamp
+        if (response.data?.activity) {
+          const backendStartTs = response.data.activity.start_ts;
+          console.log('═══════════════════════════════════════════════════');
+          console.log('🔍 BACKEND RETURNED start_ts:', backendStartTs);
+          console.log('🔍 BACKEND start_ts as date:', new Date(backendStartTs).toISOString());
+          console.log('🔍 TIMESTAMP MATCH:', startTime === backendStartTs ? '✅ YES' : '❌ NO');
+          if (startTime !== backendStartTs) {
+            console.error('⚠️ WARNING: Backend changed the timestamp!');
+            console.error('⚠️ Frontend sent:', startTime, 'Backend returned:', backendStartTs);
+            console.error('⚠️ Difference (seconds):', Math.abs(startTime - backendStartTs) / 1000);
+          }
+          console.log('═══════════════════════════════════════════════════');
+        }
       } catch (apiError) {
         console.log('⚠️ /activities/start API call failed, starting activity locally:', apiError);
         // If API fails, start locally
