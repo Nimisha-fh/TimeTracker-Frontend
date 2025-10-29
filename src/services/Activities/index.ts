@@ -18,6 +18,7 @@ export interface StartActivityRequest {
   tz: string; // Timezone (e.g., "Europe/Berlin")
   reason?: string; // Optional for waiting
   photo_url?: string; // Optional
+  previous_activity_end_ts?: number; // NEW: Previous activity end timestamp for buffer calculation
 }
 
 export interface EndActivityRequest {
@@ -69,7 +70,8 @@ class ActivitiesService {
     activityType: string,
     startTs: number,
     reason?: string,
-    photoUrl?: string
+    photoUrl?: string,
+    previousActivityEndTs?: number
   ): Promise<ApiResponse<ActivityResponse>> {
     try {
       const requestData: StartActivityRequest = {
@@ -85,6 +87,11 @@ class ActivitiesService {
 
       if (photoUrl) {
         requestData.photo_url = photoUrl;
+      }
+
+      // NEW: Include previous activity end timestamp for buffer calculation
+      if (previousActivityEndTs) {
+        requestData.previous_activity_end_ts = previousActivityEndTs;
       }
 
       console.log("Calling /activities/start with payload:", requestData);

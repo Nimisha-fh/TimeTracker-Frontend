@@ -18,6 +18,7 @@ export interface EndWorkdayRequest {
   workday_id: string;
   end_ts: number; // Epoch milliseconds
   tz: string; // Timezone (e.g., "Europe/Berlin")
+  last_activity_end_ts?: number; // Last activity end timestamp for buffer calculation
 }
 
 export interface WorkdayResponse {
@@ -155,13 +156,22 @@ class WorkdayService {
   }
 
   // 🔥 FIXED: End workday with epoch milliseconds
-  async endWorkday(workdayId: string, endTs: number, tz: string = 'Europe/Berlin'): Promise<ApiResponse<WorkdayResponse>> {
+  async endWorkday(workdayId: string, endTs: number, tz: string = 'Europe/Berlin', lastActivityEndTs?: number): Promise<ApiResponse<WorkdayResponse>> {
     try {
-      const response = await this.axiosInstance.post(`/workday/end`, {
+      const requestData: EndWorkdayRequest = {
         workday_id: workdayId,
         end_ts: endTs,
         tz: tz,
-      });
+      };
+      
+      // Include last_activity_end_ts if provided
+      if (lastActivityEndTs) {
+        requestData.last_activity_end_ts = lastActivityEndTs;
+      }
+      
+      console.log('📤 Ending workday with request:', requestData);
+      
+      const response = await this.axiosInstance.post(`/workday/end`, requestData);
 
       // 🔥 FIX: Validate and convert response timestamps to epoch ms
       if (response.data?.data?.workday) {

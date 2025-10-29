@@ -46,7 +46,7 @@ export const getCurrentWorkday = createAsyncThunk(
 export const startWorkday = createAsyncThunk(
   "workday/start",
   async (
-    { start_ts, tz = "Europe/Berlin" }: { start_ts: number; tz?: string },
+    { start_ts, tz = "Europe/Berlin", first_activity_start_ts }: { start_ts: number; tz?: string; first_activity_start_ts?: number },
     { rejectWithValue }
   ) => {
     try {
@@ -76,12 +76,12 @@ export const startWorkday = createAsyncThunk(
 export const endWorkday = createAsyncThunk(
   "workday/end",
   async (
-    { workday_id, end_ts, tz = "Europe/Berlin" }: { workday_id: string; end_ts: number; tz?: string },
+    { workday_id, end_ts, tz = "Europe/Berlin", last_activity_end_ts }: { workday_id: string; end_ts: number; tz?: string; last_activity_end_ts?: number },
     { rejectWithValue }
   ) => {
     try {
       const workdayService = getWorkdayService();
-      const response = await workdayService.endWorkday(workday_id, end_ts, tz);
+      const response = await workdayService.endWorkday(workday_id, end_ts, tz, last_activity_end_ts);
 
       if (response.success && response.data?.workday) {
         return response.data.workday;

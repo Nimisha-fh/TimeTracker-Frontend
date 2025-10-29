@@ -24,6 +24,32 @@ export interface BufferTimeAnalysis {
   postWorkIdleSeconds: number;
 }
 
+export interface BufferTime {
+  buffer_id: string;
+  workday_id: string;
+  start_ts: number;
+  end_ts: number;
+  duration_seconds: number;
+  buffer_type: 'start_of_day' | 'between_activities' | 'end_of_day';
+  reason?: string;
+  created_at: string;
+}
+
+export interface EnhancedWorkdaySummary {
+  workday_id: string;
+  start_time: string;
+  end_time: string;
+  total_duration_seconds: number;
+  activities: any[];
+  buffer_times: BufferTime[];
+  totals: {
+    total_work_time: number;
+    total_buffer_time: number;
+    work_percentage: number;
+    buffer_percentage: number;
+  };
+}
+
 export interface ActivityStats {
   name: string;
   type: string;
@@ -51,6 +77,8 @@ export interface StatisticalAnalysis {
   range: { min: number; max: number };
   totalActivities: number;
   totalDuration: number;
+  covariance?: number; // NEW: Covariance between duration and frequency
+  correlation?: number; // NEW: Correlation coefficient
 }
 
 export interface TopActivities {
@@ -86,7 +114,102 @@ const calculateActivityDuration = (activity: any): number => {
 };
 
 /**
- * Calculate buffer time and activity gaps
+ * Calculate enhanced buffer time analysis with backend-provided buffer times
+ * This function works with the new Phase 2+ API response format
+ */
+export function calculateEnhancedBufferTime(
+  summary: EnhancedWorkdaySummary | any,
+  getActivityName: (type: string) => string,
+  dayLogs?: { activities?: any[]; workday?: { start_ts?: number; end_ts?: number | null; total_duration_seconds?: number } | null } | null
+): BufferTimeAnalysis | null {
+  if (!summary.buffer_times || summary.buffer_times.length === 0) {
+    return null;
+  }
+
+  // Calculate total buffer time from buffer_times array
+  const totalBufferSeconds = summary.buffer_times.reduce(
+    (total: number, buffer: BufferTime) => total + buffer.duration_seconds,
+    0
+  );
+
+  // Get total duration from summary, workday, or calculate from buffer_times and activities
+  let totalDurationSeconds = summary.total_duration_seconds || dayLogs?.workday?.total_duration_seconds;
+  
+  // If still not available, calculate from workday timestamps
+  if (!totalDurationSeconds && dayLogs?.workday?.start_ts && dayLogs?.workday?.end_ts) {
+    totalDurationSeconds = Math.floor((dayLogs.workday.end_ts - dayLogs.workday.start_ts) / 1000);
+  }
+
+  // If not available, try to calculate from buffer_times and activities
+  if (!totalDurationSeconds && dayLogs?.activities && dayLogs.activities.length > 0) {
+    const totalWorkSeconds = dayLogs.activities.reduce(
+      (total: number, activity: any) => total + (activity.duration_seconds || 0),
+      0
+    );
+    totalDurationSeconds = totalWorkSeconds + totalBufferSeconds;
+  }
+
+  // Calculate total work time from activities (most accurate)
+  let totalWorkSeconds = 0;
+  if (dayLogs?.activities && dayLogs.activities.length > 0) {
+    totalWorkSeconds = dayLogs.activities.reduce(
+      (total: number, activity: any) => total + (activity.duration_seconds || 0),
+      0
+    );
+  } else if (summary.activities && summary.activities.length > 0) {
+    totalWorkSeconds = summary.activities.reduce(
+      (total: number, activity: any) => total + (activity.duration_seconds || 0),
+      0
+    );
+  } else {
+    // Fallback: assume work time = total duration - buffer time
+    totalWorkSeconds = Math.max(0, (totalDurationSeconds || 0) - totalBufferSeconds);
+  }
+
+  const bufferPercentage = totalDurationSeconds > 0 
+    ? (totalBufferSeconds / totalDurationSeconds) * 100 
+    : 0;
+  
+  const activePercentage = totalDurationSeconds > 0 
+    ? (totalWorkSeconds / totalDurationSeconds) * 100 
+    : 0;
+
+  // Convert buffer times to gaps format for compatibility
+  const gaps: ActivityGap[] = summary.buffer_times
+    .filter(buffer => buffer.buffer_type === 'between_activities')
+    .map(buffer => ({
+      startTime: buffer.start_ts,
+      endTime: buffer.end_ts,
+      durationSeconds: buffer.duration_seconds,
+      afterActivity: 'Previous Activity',
+      beforeActivity: 'Next Activity'
+    }));
+
+  const preWorkIdleSeconds = summary.buffer_times
+    .filter(buffer => buffer.buffer_type === 'start_of_day')
+    .reduce((total, buffer) => total + buffer.duration_seconds, 0);
+
+  const interActivityIdleSeconds = summary.buffer_times
+    .filter(buffer => buffer.buffer_type === 'between_activities')
+    .reduce((total, buffer) => total + buffer.duration_seconds, 0);
+
+  const postWorkIdleSeconds = summary.buffer_times
+    .filter(buffer => buffer.buffer_type === 'end_of_day')
+    .reduce((total, buffer) => total + buffer.duration_seconds, 0);
+
+  return {
+    totalBufferSeconds,
+    bufferPercentage,
+    activePercentage,
+    gaps,
+    preWorkIdleSeconds,
+    interActivityIdleSeconds,
+    postWorkIdleSeconds
+  };
+}
+
+/**
+ * Calculate buffer time and activity gaps (legacy function for Phase 1)
  */
 export const calculateBufferTime = (
   dayLogs: DayLogsResponse | null,
@@ -182,7 +305,38 @@ export const calculateBufferTime = (
 
   // Gap between last activity and workday end
   const lastActivity = sortedActivities[sortedActivities.length - 1];
-  if (lastActivity.end_ts && workdayEndTs > lastActivity.end_ts) {
+  
+  // Check if backend has auto-linked (last activity end_ts === workday end_ts)
+  const isAutoLinked = lastActivity.end_ts && Math.abs(lastActivity.end_ts - workdayEndTs) < 1000; // Within 1 second
+  
+  if (isAutoLinked) {
+    // Backend has auto-linked - calculate buffer from total difference
+    // This is a workaround until backend fixes the auto-linking issue
+    const calculatedBuffer = totalBufferSeconds - preWorkIdleSeconds - interActivityIdleSeconds;
+    
+    if (calculatedBuffer > 60) {
+      // Estimate end-of-day buffer (remaining buffer after accounting for other buffers)
+      // We can't know the exact timestamp, but we can show the buffer time
+      postWorkIdleSeconds = Math.max(0, calculatedBuffer);
+      
+      if (typeof __DEV__ !== 'undefined' && __DEV__) {
+        console.warn('⚠️ [BUFFER DEBUG] Backend auto-linking detected (last activity end_ts = workday end_ts). ' +
+          `Estimated end-of-day buffer: ${postWorkIdleSeconds} seconds. ` +
+          'This is approximate until backend fixes auto-linking.');
+      }
+      
+      // Add a gap entry showing estimated buffer (using workday end - estimated duration)
+      const estimatedLastActivityEnd = workdayEndTs - (postWorkIdleSeconds * 1000);
+      gaps.push({
+        startTime: estimatedLastActivityEnd,
+        endTime: workdayEndTs,
+        durationSeconds: postWorkIdleSeconds,
+        afterActivity: `${lastActivity.name || getActivityName(lastActivity.type)} (estimated)`,
+        beforeActivity: 'Workday End',
+      });
+    }
+  } else if (lastActivity.end_ts && workdayEndTs > lastActivity.end_ts) {
+    // Normal case: backend didn't auto-link, use actual timestamps
     const gapDuration = Math.floor((workdayEndTs - lastActivity.end_ts) / 1000);
     if (gapDuration > 60) {
       postWorkIdleSeconds = gapDuration;
@@ -373,6 +527,65 @@ export const calculateStatisticalAnalysis = (
     max: Math.max(...durations),
   };
 
+  // Calculate Covariance and Correlation (duration vs frequency)
+  // Group activities by type to get frequency and average duration
+  const activityStatsMap: { [key: string]: { durations: number[]; count: number } } = {};
+  dayLogs.activities.forEach((activity) => {
+    const name = activity.name || getActivityName(activity.type);
+    const duration = calculateActivityDuration(activity);
+    if (!activityStatsMap[name]) {
+      activityStatsMap[name] = { durations: [], count: 0 };
+    }
+    activityStatsMap[name].durations.push(duration);
+    activityStatsMap[name].count++;
+  });
+
+  // Calculate frequency and average duration for each activity type
+  const activityTypes = Object.keys(activityStatsMap);
+  if (activityTypes.length > 1) {
+    const frequencies = activityTypes.map(name => activityStatsMap[name].count);
+    const avgDurations = activityTypes.map(name => {
+      const durations = activityStatsMap[name].durations;
+      return durations.reduce((sum, d) => sum + d, 0) / durations.length;
+    });
+
+    // Calculate means
+    const meanFrequency = frequencies.reduce((sum, f) => sum + f, 0) / frequencies.length;
+    const meanAvgDuration = avgDurations.reduce((sum, d) => sum + d, 0) / avgDurations.length;
+
+    // Calculate Covariance: Cov(X,Y) = E[(X - E[X])(Y - E[Y])]
+    let covariance = 0;
+    for (let i = 0; i < activityTypes.length; i++) {
+      covariance += (frequencies[i] - meanFrequency) * (avgDurations[i] - meanAvgDuration);
+    }
+    covariance = covariance / activityTypes.length;
+
+    // Calculate Correlation: Corr(X,Y) = Cov(X,Y) / (σX * σY)
+    // Standard deviations
+    const frequencyVariance = frequencies.reduce((sum, f) => sum + Math.pow(f - meanFrequency, 2), 0) / frequencies.length;
+    const durationVariance = avgDurations.reduce((sum, d) => sum + Math.pow(d - meanAvgDuration, 2), 0) / avgDurations.length;
+    const frequencyStdDev = Math.sqrt(frequencyVariance);
+    const durationStdDev = Math.sqrt(durationVariance);
+
+    // Correlation coefficient
+    const correlation = (frequencyStdDev > 0 && durationStdDev > 0)
+      ? covariance / (frequencyStdDev * durationStdDev)
+      : 0;
+
+    return {
+      mean,
+      median,
+      mode,
+      standardDeviation,
+      variance,
+      range,
+      totalActivities: count,
+      totalDuration,
+      covariance: Number.isFinite(covariance) ? covariance : 0,
+      correlation: Number.isFinite(correlation) ? correlation : 0,
+    };
+  }
+
   return {
     mean,
     median,
@@ -382,6 +595,8 @@ export const calculateStatisticalAnalysis = (
     range,
     totalActivities: count,
     totalDuration,
+    covariance: 0, // Not enough data points
+    correlation: 0, // Not enough data points
   };
 };
 

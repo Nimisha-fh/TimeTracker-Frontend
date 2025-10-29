@@ -124,6 +124,7 @@ export const epochToBerlinDateTime = (epochMs: number): string => {
 
 /**
  * Format duration in seconds to HH:MM:SS or MM:SS
+ * For durations under 1 minute, show seconds explicitly: "52s" instead of "00:52"
  */
 export const formatDuration = (seconds: number): string => {
   if (!Number.isFinite(seconds) || seconds < 0) {
@@ -134,10 +135,18 @@ export const formatDuration = (seconds: number): string => {
   const minutes = Math.floor((seconds % 3600) / 60);
   const secs = Math.floor(seconds % 60);
   
-  if (hours > 0) {
-    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  // For durations under 1 minute, show seconds explicitly to avoid confusion
+  if (hours === 0 && minutes === 0) {
+    return `${secs}s`;
   }
-  return `${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  
+  // For durations under 1 hour, show MM:SS
+  if (hours === 0) {
+    return `${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  }
+  
+  // For durations 1 hour or more, show HH:MM:SS
+  return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
 };
 
 /**

@@ -5,10 +5,13 @@
 
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import * as FileSystem from 'expo-file-system/legacy';
+import { Platform, Alert } from 'react-native';
 import { DayLogsResponse } from '@/services/ActivityLogs';
 import { formatDuration, epochToBerlinTimeWithSeconds, epochToBerlinDate } from './timeUtils';
 import {
   calculateBufferTime,
+  calculateEnhancedBufferTime,
   calculateActivityStats,
   getActivityRankings,
   getTopActivities,
@@ -18,13 +21,994 @@ import {
   ActivityStats,
   StatisticalAnalysis,
   TopActivities,
+  EnhancedWorkdaySummary,
 } from './analyticsUtils';
+// Backend upload disabled - import removed
+// import { reportsService, PDFUploadRequest } from '../services/Reports';
 
 interface PDFReportOptions {
   dayLogs: DayLogsResponse;
   getActivityName: (type: string) => string;
   username?: string;
+  customSavePath?: string; // Optional custom path for development/testing
+  // Backend upload disabled
+  // uploadToBackend?: boolean; // Whether to upload PDF to backend
+  // userId?: string; // User ID for backend upload
 }
+
+// Configuration: Custom PDF save path (for development/testing)
+// Set this to a path accessible from your platform
+// For Android emulator: Use device path like '/storage/emulated/0/Download/'
+// For iOS simulator: Use simulator path
+// For web: Use relative path like './pdf/'
+const CUSTOM_PDF_PATH = __DEV__ ? undefined : undefined; // Set to your desired path if needed
+
+/**
+ * Generate SVG Pie Chart with enhanced styling
+ */
+const generatePieChart = (stats: ActivityStats[], size: number): string => {
+  const total = stats.reduce((sum, s) => sum + s.totalSeconds, 0);
+  if (total === 0) return '<p>No data available</p>';
+  
+  const colors = ['#FF6B35', '#FFA500', '#FFD700', '#4CAF50', '#2196F3', '#9C27B0', '#E91E63', '#00BCD4', '#FF5722', '#9C27B0'];
+  let currentAngle = 0;
+  const center = size / 2;
+  const radius = size / 2 - 30;
+  
+  const segments = stats.map((stat, idx) => {
+    const percentage = (stat.totalSeconds / total) * 100;
+    const angle = (stat.totalSeconds / total) * 360;
+    const startAngle = currentAngle;
+    const endAngle = currentAngle + angle;
+    
+    // Calculate arc path
+    const startX = center + radius * Math.cos((startAngle - 90) * Math.PI / 180);
+    const startY = center + radius * Math.sin((startAngle - 90) * Math.PI / 180);
+    const endX = center + radius * Math.cos((endAngle - 90) * Math.PI / 180);
+    const endY = center + radius * Math.sin((endAngle - 90) * Math.PI / 180);
+    const largeArc = angle > 180 ? 1 : 0;
+    
+    const path = `M ${center} ${center} L ${startX} ${startY} A ${radius} ${radius} 0 ${largeArc} 1 ${endX} ${endY} Z`;
+    
+    currentAngle += angle;
+    
+    return {
+      path,
+      color: colors[idx % colors.length],
+      name: stat.name,
+      percentage: percentage.toFixed(1),
+      totalSeconds: stat.totalSeconds,
+    };
+  });
+  
+  // Generate enhanced legend with more details
+  const legendItems = segments.map((seg, idx) => `
+    <div style="display: inline-block; margin: 8px 20px; vertical-align: top; background: #f8f9fa; padding: 8px; border-radius: 5px; border-left: 4px solid ${seg.color};">
+      <div style="display: flex; align-items: center; margin-bottom: 4px;">
+        <div style="width: 16px; height: 16px; background: ${seg.color}; border-radius: 50%; margin-right: 8px;"></div>
+        <span style="font-size: 11pt; font-weight: bold;">${seg.name}</span>
+      </div>
+      <div style="font-size: 9pt; color: #666;">
+        ${seg.percentage}% • ${formatDuration(seg.totalSeconds)}
+      </div>
+    </div>
+  `).join('');
+  
+  return `
+    <div style="text-align: center;">
+      <svg width="${size}" height="${size}" style="max-width: 100%;">
+        ${segments.map(seg => `
+          <path d="${seg.path}" fill="${seg.color}" stroke="#fff" stroke-width="3"/>
+          <text x="${center}" y="${center}" text-anchor="middle" font-size="12pt" font-weight="bold" fill="#333">
+            ${seg.percentage}%
+          </text>
+        `).join('')}
+      </svg>
+      <div style="margin-top: 20px; text-align: left; display: inline-block;">
+        ${legendItems}
+      </div>
+    </div>
+  `;
+};
+
+/**
+ * Generate enhanced SVG Bar Chart with better styling
+ */
+const generateBarChart = (stats: ActivityStats[], type: 'frequency' | 'duration', width: number, height: number): string => {
+  const topStats = stats.slice(0, 8).sort((a, b) => 
+    type === 'frequency' ? b.count - a.count : b.totalSeconds - a.totalSeconds
+  );
+  
+  if (topStats.length === 0) return '<p>No data available</p>';
+  
+  const maxValue = type === 'frequency' 
+    ? Math.max(...topStats.map(s => s.count))
+    : Math.max(...topStats.map(s => s.totalSeconds));
+  
+  const barWidth = width / (topStats.length + 1);
+  const chartHeight = height - 80;
+  const colors = ['#FF6B35', '#FFA500', '#FFD700', '#4CAF50', '#2196F3', '#9C27B0', '#E91E63', '#00BCD4'];
+  
+  const bars = topStats.map((stat, idx) => {
+    const value = type === 'frequency' ? stat.count : stat.totalSeconds;
+    const barHeight = (value / maxValue) * chartHeight;
+    const x = idx * barWidth + barWidth / 2;
+    const y = height - 60 - barHeight;
+    const displayValue = type === 'frequency' ? value : formatDuration(value);
+    
+    return {
+      x,
+      y,
+      width: barWidth * 0.7,
+      height: barHeight,
+      color: colors[idx % colors.length],
+      name: stat.name.length > 15 ? stat.name.substring(0, 12) + '...' : stat.name,
+      value: displayValue,
+      labelY: y - 8,
+      percentage: type === 'frequency' ? ((value / maxValue) * 100).toFixed(1) : ((stat.totalSeconds / stats.reduce((sum, s) => sum + s.totalSeconds, 0)) * 100).toFixed(1),
+    };
+  });
+  
+  return `
+    <svg width="${width}" height="${height}" style="max-width: 100%;">
+      <!-- Grid lines -->
+      ${Array.from({length: 5}, (_, i) => {
+        const y = 20 + (i * chartHeight / 4);
+        return `<line x1="40" y1="${y}" x2="${width - 20}" y2="${y}" stroke="#e0e0e0" stroke-width="1" stroke-dasharray="2,2"/>`;
+      }).join('')}
+      
+      <!-- Bars with gradients -->
+      ${bars.map(bar => `
+        <defs>
+          <linearGradient id="grad${type}${bars.indexOf(bar)}" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" style="stop-color:${bar.color};stop-opacity:1" />
+            <stop offset="100%" style="stop-color:${bar.color};stop-opacity:0.7" />
+          </linearGradient>
+        </defs>
+        <rect x="${bar.x - bar.width / 2}" y="${bar.y}" width="${bar.width}" height="${bar.height}" fill="url(#grad${type}${bars.indexOf(bar)})" rx="4" stroke="#fff" stroke-width="1"/>
+        <text x="${bar.x}" y="${bar.labelY}" text-anchor="middle" font-size="9pt" font-weight="bold" fill="#333">${bar.value}</text>
+        <text x="${bar.x}" y="${bar.labelY - 15}" text-anchor="middle" font-size="8pt" fill="#666">${bar.percentage}%</text>
+        <text x="${bar.x}" y="${height - 20}" text-anchor="middle" font-size="8pt" fill="#666">${bar.name}</text>
+      `).join('')}
+      
+      <!-- Y-axis label -->
+      <text x="15" y="${height / 2}" text-anchor="middle" font-size="10pt" fill="#666" transform="rotate(-90 15 ${height / 2})">
+        ${type === 'frequency' ? 'Frequency' : 'Duration (Hours)'}
+      </text>
+      
+      <!-- X-axis label -->
+      <text x="${width / 2}" y="${height - 5}" text-anchor="middle" font-size="10pt" fill="#666">
+        Activities
+      </text>
+    </svg>
+  `;
+};
+
+/**
+ * Generate Timeline Chart for activity flow
+ */
+const generateTimelineChart = (activities: any[], width: number, height: number): string => {
+  if (!activities || activities.length === 0) return '<p>No activity data available</p>';
+  
+  const sortedActivities = [...activities]
+    .filter(a => a.start_ts && a.end_ts)
+    .sort((a, b) => a.start_ts - b.start_ts);
+  
+  if (sortedActivities.length === 0) return '<p>No complete activities available</p>';
+  
+  const startTime = sortedActivities[0].start_ts;
+  const endTime = sortedActivities[sortedActivities.length - 1].end_ts;
+  const totalDuration = endTime - startTime;
+  
+  const colors = ['#FF6B35', '#FFA500', '#FFD700', '#4CAF50', '#2196F3', '#9C27B0', '#E91E63', '#00BCD4'];
+  
+  const timelineItems = sortedActivities.map((activity, idx) => {
+    const relativeStart = ((activity.start_ts - startTime) / totalDuration) * (width - 100);
+    const relativeDuration = ((activity.end_ts - activity.start_ts) / totalDuration) * (width - 100);
+    const y = 30 + (idx % 3) * 40; // Stack in rows of 3
+    
+    return {
+      x: relativeStart + 50,
+      y,
+      width: Math.max(relativeDuration, 20), // Minimum width for visibility
+      height: 25,
+      color: colors[idx % colors.length],
+      name: activity.name || activity.type,
+      duration: formatDuration(Math.floor((activity.end_ts - activity.start_ts) / 1000)),
+    };
+  });
+  
+  return `
+    <svg width="${width}" height="${height}" style="max-width: 100%;">
+      <!-- Timeline axis -->
+      <line x1="50" y1="20" x2="${width - 50}" y2="20" stroke="#333" stroke-width="2"/>
+      
+      <!-- Time markers -->
+      ${Array.from({length: 6}, (_, i) => {
+        const x = 50 + (i * (width - 100) / 5);
+        const time = new Date(startTime + (i * totalDuration / 5));
+        return `
+          <line x1="${x}" y1="15" x2="${x}" y2="25" stroke="#333" stroke-width="1"/>
+          <text x="${x}" y="35" text-anchor="middle" font-size="8pt" fill="#666">
+            ${time.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
+          </text>
+        `;
+      }).join('')}
+      
+      <!-- Activity bars -->
+      ${timelineItems.map((item, idx) => `
+        <rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" 
+              fill="${item.color}" rx="3" stroke="#fff" stroke-width="1"/>
+        <text x="${item.x + item.width/2}" y="${item.y + item.height/2 + 3}" 
+              text-anchor="middle" font-size="7pt" fill="#fff" font-weight="bold">
+          ${item.name.length > 8 ? item.name.substring(0, 6) + '...' : item.name}
+        </text>
+        <text x="${item.x + item.width/2}" y="${item.y + item.height + 12}" 
+              text-anchor="middle" font-size="6pt" fill="#666">
+          ${item.duration}
+        </text>
+      `).join('')}
+      
+      <!-- Legend -->
+      <text x="50" y="${height - 10}" font-size="9pt" fill="#666">
+        Activity Timeline - ${timelineItems.length} activities
+      </text>
+    </svg>
+  `;
+};
+
+/**
+ * Generate Efficiency Heatmap
+ */
+const generateEfficiencyHeatmap = (stats: ActivityStats[], width: number, height: number): string => {
+  if (stats.length === 0) return '<p>No data available</p>';
+  
+  const maxEfficiency = Math.max(...stats.map(s => s.consistency));
+  const minEfficiency = Math.min(...stats.map(s => s.consistency));
+  const efficiencyRange = maxEfficiency - minEfficiency;
+  
+  const cellSize = Math.min(60, (width - 100) / stats.length);
+  const rows = Math.ceil(stats.length / Math.floor((width - 100) / cellSize));
+  
+  const cells = stats.map((stat, idx) => {
+    const row = Math.floor(idx / Math.floor((width - 100) / cellSize));
+    const col = idx % Math.floor((width - 100) / cellSize);
+    const x = 50 + col * cellSize;
+    const y = 30 + row * cellSize;
+    
+    // Color based on consistency (lower is better)
+    const normalizedEfficiency = efficiencyRange > 0 ? (stat.consistency - minEfficiency) / efficiencyRange : 0;
+    const intensity = 1 - normalizedEfficiency; // Invert so lower consistency = higher intensity
+    const red = Math.floor(255 * intensity);
+    const green = Math.floor(255 * (1 - intensity));
+    const blue = 0;
+    
+    return {
+      x,
+      y,
+      size: cellSize - 2,
+      color: `rgb(${red}, ${green}, ${blue})`,
+      name: stat.name,
+      efficiency: ((1 - stat.consistency) * 100).toFixed(1),
+      consistency: stat.consistency.toFixed(2),
+    };
+  });
+  
+  return `
+    <svg width="${width}" height="${height}" style="max-width: 100%;">
+      <!-- Title -->
+      <text x="${width/2}" y="20" text-anchor="middle" font-size="12pt" font-weight="bold" fill="#333">
+        Activity Efficiency Heatmap
+      </text>
+      
+      <!-- Heatmap cells -->
+      ${cells.map(cell => `
+        <rect x="${cell.x}" y="${cell.y}" width="${cell.size}" height="${cell.size}" 
+              fill="${cell.color}" stroke="#fff" stroke-width="1" rx="2"/>
+        <text x="${cell.x + cell.size/2}" y="${cell.y + cell.size/2 - 5}" 
+              text-anchor="middle" font-size="6pt" fill="#fff" font-weight="bold">
+          ${cell.efficiency}%
+        </text>
+        <text x="${cell.x + cell.size/2}" y="${cell.y + cell.size/2 + 8}" 
+              text-anchor="middle" font-size="5pt" fill="#fff">
+          ${cell.name.length > 8 ? cell.name.substring(0, 6) + '...' : cell.name}
+        </text>
+      `).join('')}
+      
+      <!-- Color scale -->
+      <text x="50" y="${height - 40}" font-size="9pt" fill="#666">Efficiency Scale:</text>
+      <rect x="50" y="${height - 35}" width="20" height="15" fill="rgb(0, 255, 0)"/>
+      <text x="75" y="${height - 25}" font-size="8pt" fill="#666">High (100%)</text>
+      <rect x="150" y="${height - 35}" width="20" height="15" fill="rgb(255, 255, 0)"/>
+      <text x="175" y="${height - 25}" font-size="8pt" fill="#666">Medium (50%)</text>
+      <rect x="250" y="${height - 35}" width="20" height="15" fill="rgb(255, 0, 0)"/>
+      <text x="275" y="${height - 25}" font-size="8pt" fill="#666">Low (0%)</text>
+    </svg>
+  `;
+};
+
+/**
+ * Generate Productivity Trend Chart
+ */
+const generateProductivityTrendChart = (activities: any[], width: number, height: number): string => {
+  if (!activities || activities.length === 0) return '<p>No activity data available</p>';
+  
+  const sortedActivities = [...activities]
+    .filter(a => a.start_ts && a.end_ts)
+    .sort((a, b) => a.start_ts - b.start_ts);
+  
+  if (sortedActivities.length < 2) return '<p>Insufficient data for trend analysis</p>';
+  
+  // Calculate productivity score for each hour
+  const startTime = sortedActivities[0].start_ts;
+  const endTime = sortedActivities[sortedActivities.length - 1].end_ts;
+  const totalDuration = endTime - startTime;
+  const hours = Math.ceil(totalDuration / (1000 * 60 * 60));
+  
+  const hourlyData = Array.from({length: hours}, (_, i) => {
+    const hourStart = startTime + (i * 60 * 60 * 1000);
+    const hourEnd = hourStart + (60 * 60 * 1000);
+    
+    const activitiesInHour = sortedActivities.filter(a => 
+      a.start_ts < hourEnd && a.end_ts > hourStart
+    );
+    
+    const totalActivityTime = activitiesInHour.reduce((sum, a) => {
+      const activityStart = Math.max(a.start_ts, hourStart);
+      const activityEnd = Math.min(a.end_ts, hourEnd);
+      return sum + (activityEnd - activityStart);
+    }, 0);
+    
+    const productivityScore = (totalActivityTime / (60 * 60 * 1000)) * 100;
+    
+    return {
+      hour: i,
+      score: Math.min(100, productivityScore),
+      x: 50 + (i * (width - 100) / hours),
+    };
+  });
+  
+  const maxScore = Math.max(...hourlyData.map(d => d.score));
+  const minScore = Math.min(...hourlyData.map(d => d.score));
+  
+  return `
+    <svg width="${width}" height="${height}" style="max-width: 100%;">
+      <!-- Title -->
+      <text x="${width/2}" y="20" text-anchor="middle" font-size="12pt" font-weight="bold" fill="#333">
+        Hourly Productivity Trend
+      </text>
+      
+      <!-- Grid lines -->
+      ${Array.from({length: 6}, (_, i) => {
+        const y = 40 + (i * (height - 80) / 5);
+        const value = maxScore - (i * (maxScore - minScore) / 5);
+        return `
+          <line x1="50" y1="${y}" x2="${width - 50}" y2="${y}" stroke="#e0e0e0" stroke-width="1" stroke-dasharray="2,2"/>
+          <text x="45" y="${y + 4}" text-anchor="end" font-size="8pt" fill="#666">${value.toFixed(0)}%</text>
+        `;
+      }).join('')}
+      
+      <!-- Trend line -->
+      <polyline points="${hourlyData.map(d => `${d.x},${40 + ((maxScore - d.score) / (maxScore - minScore)) * (height - 80)}`).join(' ')}" 
+                fill="none" stroke="#FF6B35" stroke-width="3"/>
+      
+      <!-- Data points -->
+      ${hourlyData.map(d => {
+        const y = 40 + ((maxScore - d.score) / (maxScore - minScore)) * (height - 80);
+        return `
+          <circle cx="${d.x}" cy="${y}" r="4" fill="#FF6B35" stroke="#fff" stroke-width="2"/>
+          <text x="${d.x}" y="${y - 8}" text-anchor="middle" font-size="7pt" fill="#333" font-weight="bold">
+            ${d.score.toFixed(0)}%
+          </text>
+        `;
+      }).join('')}
+      
+      <!-- X-axis labels -->
+      ${hourlyData.map((d, i) => {
+        const hour = new Date(startTime + (i * 60 * 60 * 1000));
+        return `
+          <text x="${d.x}" y="${height - 20}" text-anchor="middle" font-size="8pt" fill="#666">
+            ${hour.toLocaleTimeString([], {hour: '2-digit'})}
+          </text>
+        `;
+      }).join('')}
+      
+      <!-- Y-axis label -->
+      <text x="15" y="${height / 2}" text-anchor="middle" font-size="10pt" fill="#666" transform="rotate(-90 15 ${height / 2})">
+        Productivity %
+      </text>
+    </svg>
+  `;
+};
+
+/**
+ * Generate detailed work/idle timeline with exact timestamps
+ */
+const generateDetailedTimeline = (
+  dayLogs: DayLogsResponse,
+  bufferAnalysis: BufferTimeAnalysis | null,
+  getActivityName: (type: string) => string
+): string => {
+  if (!dayLogs.workday || !dayLogs.activities || dayLogs.activities.length === 0) {
+    return '<p>No timeline data available</p>';
+  }
+
+  const workdayStart = dayLogs.workday.start_ts;
+  const workdayEnd = dayLogs.workday.end_ts || Date.now();
+  const totalDuration = workdayEnd - workdayStart;
+
+  // Sort activities by start time
+  const sortedActivities = [...dayLogs.activities]
+    .filter(a => a.start_ts && a.end_ts)
+    .sort((a, b) => a.start_ts - b.start_ts);
+
+  if (sortedActivities.length === 0) {
+    return '<p>No complete activities available</p>';
+  }
+
+  // Build timeline segments
+  const segments: Array<{
+    type: 'work' | 'idle';
+    start: number;
+    end: number;
+    duration: number;
+    label: string;
+    activity?: any;
+  }> = [];
+
+  // Pre-work idle
+  const firstActivity = sortedActivities[0];
+  if (firstActivity.start_ts > workdayStart) {
+    const preIdle = Math.floor((firstActivity.start_ts - workdayStart) / 1000);
+    if (preIdle > 0) {
+      segments.push({
+        type: 'idle',
+        start: workdayStart,
+        end: firstActivity.start_ts,
+        duration: preIdle,
+        label: 'Pre-work Idle Time',
+      });
+    }
+  }
+
+  // Activities and gaps
+  sortedActivities.forEach((activity, idx) => {
+    // Add activity segment
+    const activityDuration = activity.duration_seconds || Math.floor((activity.end_ts - activity.start_ts) / 1000);
+    segments.push({
+      type: 'work',
+      start: activity.start_ts,
+      end: activity.end_ts,
+      duration: activityDuration,
+      label: activity.name || getActivityName(activity.type),
+      activity,
+    });
+
+    // Add gap after this activity (except for last one)
+    if (idx < sortedActivities.length - 1) {
+      const nextActivity = sortedActivities[idx + 1];
+      if (nextActivity.start_ts > activity.end_ts) {
+        const gapDuration = Math.floor((nextActivity.start_ts - activity.end_ts) / 1000);
+        if (gapDuration > 0) {
+          segments.push({
+            type: 'idle',
+            start: activity.end_ts,
+            end: nextActivity.start_ts,
+            duration: gapDuration,
+            label: 'Between Activities',
+          });
+        }
+      }
+    }
+  });
+
+  // Post-work idle
+  const lastActivity = sortedActivities[sortedActivities.length - 1];
+  if (lastActivity.end_ts && workdayEnd > lastActivity.end_ts) {
+    const postIdle = Math.floor((workdayEnd - lastActivity.end_ts) / 1000);
+    if (postIdle > 0) {
+      segments.push({
+        type: 'idle',
+        start: lastActivity.end_ts,
+        end: workdayEnd,
+        duration: postIdle,
+        label: 'Post-work Idle Time',
+      });
+    }
+  }
+
+  const chartWidth = 700;
+  const chartHeight = 100 + (segments.length * 60);
+  const segmentHeight = 50;
+  const marginTop = 80;
+  const marginLeft = 120;
+
+  return `
+    <svg width="${chartWidth}" height="${chartHeight}" style="max-width: 100%;">
+      <!-- Title -->
+      <text x="${chartWidth/2}" y="20" text-anchor="middle" font-size="14pt" font-weight="bold" fill="#333">
+        Detailed Work/Idle Timeline - Exact Time Breakdown
+      </text>
+      
+      <!-- Time axis -->
+      <line x1="${marginLeft}" y1="${marginTop - 20}" x2="${chartWidth - 20}" y2="${marginTop - 20}" stroke="#333" stroke-width="2"/>
+      
+      <!-- Time markers -->
+      ${Array.from({length: 6}, (_, i) => {
+        const x = marginLeft + (i * (chartWidth - marginLeft - 20) / 5);
+        const time = new Date(workdayStart + (i * totalDuration / 5));
+        const timeStr = time.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+        return `
+          <line x1="${x}" y1="${marginTop - 25}" x2="${x}" y2="${marginTop - 15}" stroke="#333" stroke-width="2"/>
+          <text x="${x}" y="${marginTop - 30}" text-anchor="middle" font-size="9pt" fill="#666" font-weight="bold">
+            ${timeStr}
+          </text>
+        `;
+      }).join('')}
+      
+      <!-- Segments -->
+      ${segments.map((segment, idx) => {
+        const relativeStart = ((segment.start - workdayStart) / totalDuration) * (chartWidth - marginLeft - 20);
+        const relativeDuration = (segment.duration * 1000 / totalDuration) * (chartWidth - marginLeft - 20);
+        const x = marginLeft + relativeStart;
+        const y = marginTop + (idx * segmentHeight);
+        const width = Math.max(relativeDuration, 2); // Minimum width for visibility
+        
+        const isWork = segment.type === 'work';
+        const color = isWork ? '#4CAF50' : '#F44336';
+        const lightColor = isWork ? '#81C784' : '#E57373';
+        
+        const startTime = new Date(segment.start);
+        const endTime = new Date(segment.end);
+        const startStr = startTime.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+        const endStr = endTime.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+        
+        return `
+          <!-- Segment bar -->
+          <rect x="${x}" y="${y}" width="${width}" height="${segmentHeight - 10}" 
+                fill="${color}" stroke="#fff" stroke-width="1" rx="3" opacity="0.8"/>
+          
+          <!-- Label on left -->
+          <text x="${marginLeft - 10}" y="${y + segmentHeight/2}" text-anchor="end" font-size="9pt" fill="#333" font-weight="bold">
+            ${isWork ? '🟢 WORK' : '🔴 IDLE'}
+          </text>
+          
+          <!-- Details on segment -->
+          ${width > 50 ? `
+            <text x="${x + width/2}" y="${y + segmentHeight/2 - 10}" text-anchor="middle" font-size="8pt" fill="#fff" font-weight="bold">
+              ${segment.label.length > 20 ? segment.label.substring(0, 17) + '...' : segment.label}
+            </text>
+            <text x="${x + width/2}" y="${y + segmentHeight/2 + 5}" text-anchor="middle" font-size="7pt" fill="#fff">
+              ${formatDuration(segment.duration)}
+            </text>
+          ` : `
+            <text x="${x + width + 5}" y="${y + segmentHeight/2}" text-anchor="start" font-size="7pt" fill="#333">
+              ${segment.label}: ${formatDuration(segment.duration)}
+            </text>
+          `}
+          
+          <!-- Timestamps tooltip area -->
+          <rect x="${x}" y="${y + segmentHeight - 10}" width="${width}" height="10" fill="${lightColor}" opacity="0.6"/>
+          <text x="${x + width/2}" y="${y + segmentHeight - 2}" text-anchor="middle" font-size="7pt" fill="#fff" font-weight="bold">
+            ${startStr} → ${endStr}
+          </text>
+        `;
+      }).join('')}
+      
+      <!-- Legend -->
+      <g transform="translate(${chartWidth - 200}, ${marginTop})">
+        <rect x="0" y="0" width="180" height="60" fill="#f8f9fa" stroke="#ddd" stroke-width="1" rx="5"/>
+        <rect x="10" y="10" width="20" height="15" fill="#4CAF50"/>
+        <text x="35" y="21" font-size="9pt" fill="#333">Work Time (Counted)</text>
+        <rect x="10" y="35" width="20" height="15" fill="#F44336"/>
+        <text x="35" y="46" font-size="9pt" fill="#333">Idle Time (Not Counted)</text>
+      </g>
+    </svg>
+  `;
+};
+
+/**
+ * Generate work/idle percentage pie chart
+ */
+const generateWorkIdlePieChart = (
+  totalWorkSeconds: number,
+  totalIdleSeconds: number,
+  size: number
+): string => {
+  const total = totalWorkSeconds + totalIdleSeconds;
+  if (total === 0) return '<p>No data available</p>';
+
+  const workPercentage = (totalWorkSeconds / total) * 100;
+  const idlePercentage = (totalIdleSeconds / total) * 100;
+
+  const workAngle = (totalWorkSeconds / total) * 360;
+  const idleAngle = (totalIdleSeconds / total) * 360;
+
+  const center = size / 2;
+  const radius = size / 2 - 30;
+
+  // Calculate work segment
+  const workStartX = center + radius * Math.cos((-90) * Math.PI / 180);
+  const workStartY = center + radius * Math.sin((-90) * Math.PI / 180);
+  const workEndX = center + radius * Math.cos((-90 + workAngle) * Math.PI / 180);
+  const workEndY = center + radius * Math.sin((-90 + workAngle) * Math.PI / 180);
+  const workLargeArc = workAngle > 180 ? 1 : 0;
+  const workPath = `M ${center} ${center} L ${workStartX} ${workStartY} A ${radius} ${radius} 0 ${workLargeArc} 1 ${workEndX} ${workEndY} Z`;
+
+  // Calculate idle segment
+  const idleStartX = workEndX;
+  const idleStartY = workEndY;
+  const idleEndX = center + radius * Math.cos((-90 + workAngle + idleAngle) * Math.PI / 180);
+  const idleEndY = center + radius * Math.sin((-90 + workAngle + idleAngle) * Math.PI / 180);
+  const idleLargeArc = idleAngle > 180 ? 1 : 0;
+  const idlePath = `M ${center} ${center} L ${idleStartX} ${idleStartY} A ${radius} ${radius} 0 ${idleLargeArc} 1 ${idleEndX} ${idleEndY} Z`;
+
+  return `
+    <div style="text-align: center;">
+      <svg width="${size}" height="${size}" style="max-width: 100%;">
+        <path d="${workPath}" fill="#4CAF50" stroke="#fff" stroke-width="3"/>
+        <path d="${idlePath}" fill="#F44336" stroke="#fff" stroke-width="3"/>
+        <text x="${center}" y="${center - 10}" text-anchor="middle" font-size="16pt" font-weight="bold" fill="#333">
+          ${workPercentage.toFixed(1)}%
+        </text>
+        <text x="${center}" y="${center + 10}" text-anchor="middle" font-size="12pt" fill="#666">
+          Working
+        </text>
+      </svg>
+      <div style="margin-top: 20px; text-align: center;">
+        <div style="display: inline-block; margin: 10px 30px; background: #f8f9fa; padding: 15px; border-radius: 8px; border-left: 4px solid #4CAF50;">
+          <div style="font-size: 11pt; font-weight: bold; color: #2E7D32; margin-bottom: 5px;">
+            🟢 Work Time (Counted)
+          </div>
+          <div style="font-size: 14pt; font-weight: bold; color: #333;">
+            ${formatDuration(totalWorkSeconds)}
+          </div>
+          <div style="font-size: 10pt; color: #666; margin-top: 5px;">
+            ${workPercentage.toFixed(2)}% of total time
+          </div>
+        </div>
+        <div style="display: inline-block; margin: 10px 30px; background: #f8f9fa; padding: 15px; border-radius: 8px; border-left: 4px solid #F44336;">
+          <div style="font-size: 11pt; font-weight: bold; color: #C62828; margin-bottom: 5px;">
+            🔴 Idle Time (Not Counted)
+          </div>
+          <div style="font-size: 14pt; font-weight: bold; color: #333;">
+            ${formatDuration(totalIdleSeconds)}
+          </div>
+          <div style="font-size: 10pt; color: #666; margin-top: 5px;">
+            ${idlePercentage.toFixed(2)}% of total time
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+};
+
+/**
+ * Generate detailed buffer breakdown pie chart
+ */
+const generateBufferBreakdownPieChart = (
+  bufferAnalysis: BufferTimeAnalysis,
+  size: number
+): string => {
+  const totalBuffer = bufferAnalysis.totalBufferSeconds;
+  if (totalBuffer === 0) return '<p>No buffer time available</p>';
+
+  const preWorkPercent = (bufferAnalysis.preWorkIdleSeconds / totalBuffer) * 100;
+  const interPercent = (bufferAnalysis.interActivityIdleSeconds / totalBuffer) * 100;
+  const postWorkPercent = (bufferAnalysis.postWorkIdleSeconds / totalBuffer) * 100;
+
+  const colors = ['#FF9800', '#FF5722', '#F44336'];
+  
+  let currentAngle = -90;
+  const center = size / 2;
+  const radius = size / 2 - 30;
+
+  const segments = [
+    {
+      label: 'Pre-work Idle',
+      seconds: bufferAnalysis.preWorkIdleSeconds,
+      percent: preWorkPercent,
+      angle: (bufferAnalysis.preWorkIdleSeconds / totalBuffer) * 360,
+      color: '#FF9800'
+    },
+    {
+      label: 'Between Activities',
+      seconds: bufferAnalysis.interActivityIdleSeconds,
+      percent: interPercent,
+      angle: (bufferAnalysis.interActivityIdleSeconds / totalBuffer) * 360,
+      color: '#FF5722'
+    },
+    {
+      label: 'Post-work Idle',
+      seconds: bufferAnalysis.postWorkIdleSeconds,
+      percent: postWorkPercent,
+      angle: (bufferAnalysis.postWorkIdleSeconds / totalBuffer) * 360,
+      color: '#F44336'
+    }
+  ].filter(s => s.seconds > 0);
+
+  const paths = segments.map((seg, idx) => {
+    const startAngle = currentAngle;
+    const endAngle = currentAngle + seg.angle;
+    
+    const startX = center + radius * Math.cos(startAngle * Math.PI / 180);
+    const startY = center + radius * Math.sin(startAngle * Math.PI / 180);
+    const endX = center + radius * Math.cos(endAngle * Math.PI / 180);
+    const endY = center + radius * Math.sin(endAngle * Math.PI / 180);
+    const largeArc = seg.angle > 180 ? 1 : 0;
+    
+    const path = `M ${center} ${center} L ${startX} ${startY} A ${radius} ${radius} 0 ${largeArc} 1 ${endX} ${endY} Z`;
+    
+    currentAngle += seg.angle;
+    
+    return { path, ...seg };
+  });
+
+  return `
+    <div style="text-align: center;">
+      <svg width="${size}" height="${size}" style="max-width: 100%;">
+        ${paths.map(path => `<path d="${path.path}" fill="${path.color}" stroke="#fff" stroke-width="3"/>`).join('')}
+        <text x="${center}" y="${center}" text-anchor="middle" font-size="12pt" font-weight="bold" fill="#333">
+          Buffer Breakdown
+        </text>
+      </svg>
+      <div style="margin-top: 20px; text-align: left; display: inline-block;">
+        ${segments.map((seg, idx) => `
+          <div style="margin: 8px 0; padding: 10px; background: #f8f9fa; border-left: 4px solid ${seg.color}; border-radius: 5px;">
+            <div style="display: flex; align-items: center;">
+              <div style="width: 16px; height: 16px; background: ${seg.color}; border-radius: 50%; margin-right: 10px;"></div>
+              <span style="font-size: 11pt; font-weight: bold;">${seg.label}</span>
+            </div>
+            <div style="font-size: 10pt; color: #666; margin-left: 26px; margin-top: 5px;">
+              ${formatDuration(seg.seconds)} • ${seg.percent.toFixed(2)}% of buffer time
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+};
+
+/**
+ * Calculate logistics-focused KPIs and economic metrics
+ */
+const calculateLogisticsKPIs = (
+  dayLogs: DayLogsResponse,
+  bufferAnalysis: BufferTimeAnalysis | null,
+  stats: ActivityStats[],
+  statisticalAnalysis: StatisticalAnalysis | null
+) => {
+  const workdayTotalSeconds = dayLogs.workday?.end_ts && dayLogs.workday?.start_ts
+    ? Math.floor((dayLogs.workday.end_ts - dayLogs.workday.start_ts) / 1000)
+    : 0;
+
+  const totalActivitySeconds = stats.reduce((sum, s) => sum + s.totalSeconds, 0);
+  const totalActivities = dayLogs.activities?.length || 0;
+  
+  // Efficiency Metrics
+  const activityEfficiency = workdayTotalSeconds > 0 ? (totalActivitySeconds / workdayTotalSeconds) * 100 : 0;
+  const bufferEfficiency = bufferAnalysis ? 100 - bufferAnalysis.bufferPercentage : 0;
+  const throughputRate = totalActivities > 0 ? totalActivities / (workdayTotalSeconds / 3600) : 0; // activities per hour
+  
+  // Cost Analysis (assuming average hourly rate of $25 for logistics work)
+  const hourlyRate = 25;
+  const totalCost = (workdayTotalSeconds / 3600) * hourlyRate;
+  const productiveCost = (totalActivitySeconds / 3600) * hourlyRate;
+  const wasteCost = totalCost - productiveCost;
+  const costPerActivity = totalActivities > 0 ? productiveCost / totalActivities : 0;
+  
+  // Resource Utilization
+  const resourceUtilization = activityEfficiency;
+  const idleTimeCost = wasteCost;
+  const productivityIndex = (activityEfficiency / 100) * (throughputRate / 10) * 100; // Normalized productivity score
+  
+  // Quality Metrics
+  const consistencyScore = stats.length > 0 
+    ? stats.reduce((sum, s) => sum + (1 - s.consistency), 0) / stats.length * 100 
+    : 0;
+  const variabilityIndex = statisticalAnalysis ? (1 - (statisticalAnalysis.standardDeviation / statisticalAnalysis.mean)) * 100 : 0;
+  
+  // ROI Analysis
+  const estimatedValue = totalActivities * 50; // Assume each activity generates $50 value
+  const roi = totalCost > 0 ? ((estimatedValue - totalCost) / totalCost) * 100 : 0;
+  const costBenefitRatio = totalCost > 0 ? estimatedValue / totalCost : 0;
+  
+  // Performance Benchmarks
+  const industryBenchmarks = {
+    efficiency: 85, // Industry standard efficiency
+    throughput: 8, // Activities per hour
+    consistency: 80, // Consistency score
+    utilization: 90 // Resource utilization
+  };
+  
+  const performanceGaps = {
+    efficiency: activityEfficiency - industryBenchmarks.efficiency,
+    throughput: throughputRate - industryBenchmarks.throughput,
+    consistency: consistencyScore - industryBenchmarks.consistency,
+    utilization: resourceUtilization - industryBenchmarks.utilization
+  };
+  
+  return {
+    efficiency: {
+      activityEfficiency: activityEfficiency,
+      bufferEfficiency: bufferEfficiency,
+      resourceUtilization: resourceUtilization,
+      productivityIndex: productivityIndex
+    },
+    cost: {
+      totalCost: totalCost,
+      productiveCost: productiveCost,
+      wasteCost: wasteCost,
+      costPerActivity: costPerActivity,
+      hourlyRate: hourlyRate
+    },
+    quality: {
+      consistencyScore: consistencyScore,
+      variabilityIndex: variabilityIndex,
+      throughputRate: throughputRate
+    },
+    roi: {
+      estimatedValue: estimatedValue,
+      roi: roi,
+      costBenefitRatio: costBenefitRatio
+    },
+    benchmarks: {
+      industry: industryBenchmarks,
+      gaps: performanceGaps
+    }
+  };
+};
+
+/**
+ * Generate comprehensive logistics analysis section
+ */
+const generateLogisticsAnalysisHTML = (kpis: any): string => {
+  const { efficiency, cost, quality, roi, benchmarks } = kpis;
+  
+  return `
+    <div class="section">
+      <div class="section-title">🚛 Logistics Performance Analysis</div>
+      <div class="section-subtitle">Comprehensive KPIs and economic metrics for operational excellence</div>
+      
+      <!-- Key Performance Indicators -->
+      <h3 style="margin-top: 20px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">📊 Key Performance Indicators</h3>
+      <div class="info-grid">
+        <div class="info-card">
+          <div class="label">Activity Efficiency</div>
+          <div class="value">${efficiency.activityEfficiency.toFixed(1)}%</div>
+          <div style="font-size: 9pt; color: ${efficiency.activityEfficiency >= 85 ? '#4CAF50' : efficiency.activityEfficiency >= 70 ? '#FFA500' : '#F44336'}; margin-top: 5px;">
+            ${efficiency.activityEfficiency >= 85 ? '✅ Excellent' : efficiency.activityEfficiency >= 70 ? '🟡 Good' : '⚠️ Needs Improvement'}
+          </div>
+        </div>
+        <div class="info-card">
+          <div class="label">Resource Utilization</div>
+          <div class="value">${efficiency.resourceUtilization.toFixed(1)}%</div>
+          <div style="font-size: 9pt; color: ${efficiency.resourceUtilization >= 90 ? '#4CAF50' : efficiency.resourceUtilization >= 75 ? '#FFA500' : '#F44336'}; margin-top: 5px;">
+            ${efficiency.resourceUtilization >= 90 ? '✅ Optimal' : efficiency.resourceUtilization >= 75 ? '🟡 Good' : '⚠️ Underutilized'}
+          </div>
+        </div>
+        <div class="info-card">
+          <div class="label">Throughput Rate</div>
+          <div class="value">${quality.throughputRate.toFixed(1)} act/hr</div>
+          <div style="font-size: 9pt; color: ${quality.throughputRate >= 8 ? '#4CAF50' : quality.throughputRate >= 6 ? '#FFA500' : '#F44336'}; margin-top: 5px;">
+            ${quality.throughputRate >= 8 ? '✅ High' : quality.throughputRate >= 6 ? '🟡 Medium' : '⚠️ Low'}
+          </div>
+        </div>
+        <div class="info-card">
+          <div class="label">Consistency Score</div>
+          <div class="value">${quality.consistencyScore.toFixed(1)}%</div>
+          <div style="font-size: 9pt; color: ${quality.consistencyScore >= 80 ? '#4CAF50' : quality.consistencyScore >= 60 ? '#FFA500' : '#F44336'}; margin-top: 5px;">
+            ${quality.consistencyScore >= 80 ? '✅ Consistent' : quality.consistencyScore >= 60 ? '🟡 Variable' : '⚠️ Inconsistent'}
+          </div>
+        </div>
+      </div>
+      
+      <!-- Cost Analysis -->
+      <h3 style="margin-top: 25px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">💰 Cost Analysis</h3>
+      <div class="info-grid">
+        <div class="info-card">
+          <div class="label">Total Operational Cost</div>
+          <div class="value">$${cost.totalCost.toFixed(2)}</div>
+          <div style="font-size: 9pt; color: #666; margin-top: 5px;">Based on $${cost.hourlyRate}/hour</div>
+        </div>
+        <div class="info-card">
+          <div class="label">Productive Cost</div>
+          <div class="value">$${cost.productiveCost.toFixed(2)}</div>
+          <div style="font-size: 9pt; color: #4CAF50; margin-top: 5px;">Value-generating activities</div>
+        </div>
+        <div class="info-card">
+          <div class="label">Waste Cost</div>
+          <div class="value">$${cost.wasteCost.toFixed(2)}</div>
+          <div style="font-size: 9pt; color: #F44336; margin-top: 5px;">Idle/buffer time cost</div>
+        </div>
+        <div class="info-card">
+          <div class="label">Cost per Activity</div>
+          <div class="value">$${cost.costPerActivity.toFixed(2)}</div>
+          <div style="font-size: 9pt; color: #666; margin-top: 5px;">Average cost per task</div>
+        </div>
+      </div>
+      
+      <!-- ROI Analysis -->
+      <h3 style="margin-top: 25px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">📈 Return on Investment</h3>
+      <div class="info-grid">
+        <div class="info-card">
+          <div class="label">Estimated Value Generated</div>
+          <div class="value">$${roi.estimatedValue.toFixed(2)}</div>
+          <div style="font-size: 9pt; color: #666; margin-top: 5px;">Based on $50 per activity</div>
+        </div>
+        <div class="info-card">
+          <div class="label">ROI Percentage</div>
+          <div class="value">${roi.roi.toFixed(1)}%</div>
+          <div style="font-size: 9pt; color: ${roi.roi >= 100 ? '#4CAF50' : roi.roi >= 50 ? '#FFA500' : '#F44336'}; margin-top: 5px;">
+            ${roi.roi >= 100 ? '✅ Profitable' : roi.roi >= 50 ? '🟡 Break-even' : '⚠️ Loss'}
+          </div>
+        </div>
+        <div class="info-card">
+          <div class="label">Cost-Benefit Ratio</div>
+          <div class="value">${roi.costBenefitRatio.toFixed(2)}:1</div>
+          <div style="font-size: 9pt; color: ${roi.costBenefitRatio >= 2 ? '#4CAF50' : roi.costBenefitRatio >= 1 ? '#FFA500' : '#F44336'}; margin-top: 5px;">
+            ${roi.costBenefitRatio >= 2 ? '✅ Excellent' : roi.costBenefitRatio >= 1 ? '🟡 Positive' : '⚠️ Negative'}
+          </div>
+        </div>
+        <div class="info-card">
+          <div class="label">Productivity Index</div>
+          <div class="value">${efficiency.productivityIndex.toFixed(1)}</div>
+          <div style="font-size: 9pt; color: ${efficiency.productivityIndex >= 80 ? '#4CAF50' : efficiency.productivityIndex >= 60 ? '#FFA500' : '#F44336'}; margin-top: 5px;">
+            ${efficiency.productivityIndex >= 80 ? '✅ High' : efficiency.productivityIndex >= 60 ? '🟡 Medium' : '⚠️ Low'}
+          </div>
+        </div>
+      </div>
+      
+      <!-- Performance Benchmarking -->
+      <h3 style="margin-top: 25px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">📊 Industry Benchmarking</h3>
+      <table class="stats-table">
+        <tr>
+          <th>Metric</th>
+          <th>Your Performance</th>
+          <th>Industry Standard</th>
+          <th>Gap</th>
+          <th>Status</th>
+        </tr>
+        <tr>
+          <td><strong>Activity Efficiency</strong></td>
+          <td>${efficiency.activityEfficiency.toFixed(1)}%</td>
+          <td>${benchmarks.industry.efficiency}%</td>
+          <td style="color: ${benchmarks.gaps.efficiency >= 0 ? '#4CAF50' : '#F44336'}">
+            ${benchmarks.gaps.efficiency >= 0 ? '+' : ''}${benchmarks.gaps.efficiency.toFixed(1)}%
+          </td>
+          <td>${benchmarks.gaps.efficiency >= 0 ? '✅ Above' : '⚠️ Below'}</td>
+        </tr>
+        <tr>
+          <td><strong>Throughput Rate</strong></td>
+          <td>${quality.throughputRate.toFixed(1)} act/hr</td>
+          <td>${benchmarks.industry.throughput} act/hr</td>
+          <td style="color: ${benchmarks.gaps.throughput >= 0 ? '#4CAF50' : '#F44336'}">
+            ${benchmarks.gaps.throughput >= 0 ? '+' : ''}${benchmarks.gaps.throughput.toFixed(1)}
+          </td>
+          <td>${benchmarks.gaps.throughput >= 0 ? '✅ Above' : '⚠️ Below'}</td>
+        </tr>
+        <tr>
+          <td><strong>Consistency Score</strong></td>
+          <td>${quality.consistencyScore.toFixed(1)}%</td>
+          <td>${benchmarks.industry.consistency}%</td>
+          <td style="color: ${benchmarks.gaps.consistency >= 0 ? '#4CAF50' : '#F44336'}">
+            ${benchmarks.gaps.consistency >= 0 ? '+' : ''}${benchmarks.gaps.consistency.toFixed(1)}%
+          </td>
+          <td>${benchmarks.gaps.consistency >= 0 ? '✅ Above' : '⚠️ Below'}</td>
+        </tr>
+        <tr>
+          <td><strong>Resource Utilization</strong></td>
+          <td>${efficiency.resourceUtilization.toFixed(1)}%</td>
+          <td>${benchmarks.industry.utilization}%</td>
+          <td style="color: ${benchmarks.gaps.utilization >= 0 ? '#4CAF50' : '#F44336'}">
+            ${benchmarks.gaps.utilization >= 0 ? '+' : ''}${benchmarks.gaps.utilization.toFixed(1)}%
+          </td>
+          <td>${benchmarks.gaps.utilization >= 0 ? '✅ Above' : '⚠️ Below'}</td>
+        </tr>
+      </table>
+    </div>
+  `;
+};
 
 /**
  * Generate HTML for the PDF report
@@ -37,7 +1021,8 @@ const generateReportHTML = (
   statisticalAnalysis: StatisticalAnalysis | null,
   insights: string[],
   getActivityName: (type: string) => string,
-  username?: string
+  username?: string,
+  logisticsKPIs?: any
 ): string => {
   const date = dayLogs.date;
   const workday = dayLogs.workday;
@@ -55,6 +1040,9 @@ const generateReportHTML = (
     : 0;
 
   const rankings = getActivityRankings(stats);
+  
+  // Use provided logistics KPIs or calculate if not provided
+  const kpis = logisticsKPIs || calculateLogisticsKPIs(dayLogs, bufferAnalysis, stats, statisticalAnalysis);
 
   return `
 <!DOCTYPE html>
@@ -345,6 +1333,42 @@ const generateReportHTML = (
       margin-top: 8px;
     }
     
+    .activity-photos {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 15px;
+      padding-top: 15px;
+      border-top: 1px solid #e0e0e0;
+    }
+    
+    .activity-photo {
+      width: 150px;
+      height: 150px;
+      border: 2px solid #FF6B35;
+      border-radius: 5px;
+      overflow: hidden;
+      position: relative;
+    }
+    
+    .activity-photo img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    
+    .activity-photo-label {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(0,0,0,0.7);
+      color: white;
+      padding: 5px;
+      font-size: 8pt;
+      text-align: center;
+    }
+    
     .footer {
       text-align: center;
       padding: 20px 0;
@@ -453,51 +1477,298 @@ const generateReportHTML = (
   </div>
   ` : ''}
 
+  <!-- Detailed Work/Idle Timeline with Exact Timestamps -->
+  <div class="section">
+    <div class="section-title">⏱️ Detailed Work/Idle Timeline</div>
+    <div class="section-subtitle">Exact timeline showing when person was working vs idle, with precise timestamps</div>
+    
+    <!-- Detailed Timeline Chart -->
+    <h3 style="margin-top: 20px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">🕐 Complete Timeline Breakdown</h3>
+    <div style="margin: 20px 0; background: #f8f9fa; padding: 20px; border-radius: 8px; overflow-x: auto;">
+      ${generateDetailedTimeline(dayLogs, bufferAnalysis, getActivityName)}
+    </div>
+    
+    <!-- Work vs Idle Percentage Pie Chart -->
+    <h3 style="margin-top: 30px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">📊 Overall Work/Idle Percentage Breakdown</h3>
+    <div style="margin: 20px 0; background: #f8f9fa; padding: 30px; border-radius: 8px;">
+      ${generateWorkIdlePieChart(totalActivitySeconds, bufferAnalysis?.totalBufferSeconds || 0, 500)}
+    </div>
+    
+    <!-- Buffer Breakdown Pie Chart -->
+    ${bufferAnalysis && bufferAnalysis.totalBufferSeconds > 0 ? `
+    <h3 style="margin-top: 30px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">🍰 Idle Time Breakdown by Type</h3>
+    <div style="margin: 20px 0; background: #f8f9fa; padding: 30px; border-radius: 8px;">
+      ${generateBufferBreakdownPieChart(bufferAnalysis, 400)}
+    </div>
+    ` : ''}
+    
+    <!-- Exact Seconds Breakdown Table -->
+    <h3 style="margin-top: 30px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">📋 Exact Seconds Breakdown</h3>
+    <table class="stats-table">
+      <tr>
+        <th>Time Category</th>
+        <th>Exact Seconds</th>
+        <th>Formatted Duration</th>
+        <th>Percentage</th>
+        <th>Counted/Not Counted</th>
+      </tr>
+      <tr style="background: #E8F5E9;">
+        <td><strong>🟢 Work Time (Active Activities)</strong></td>
+        <td><strong>${totalActivitySeconds}</strong></td>
+        <td><strong>${formatDuration(totalActivitySeconds)}</strong></td>
+        <td><strong>${workdayTotalSeconds > 0 ? ((totalActivitySeconds / workdayTotalSeconds) * 100).toFixed(2) : '0.00'}%</strong></td>
+        <td><strong style="color: #4CAF50;">✅ COUNTED</strong></td>
+      </tr>
+      ${bufferAnalysis ? `
+      <tr style="background: #FFF3E0;">
+        <td>🟡 Pre-Work Idle Time</td>
+        <td>${bufferAnalysis.preWorkIdleSeconds}</td>
+        <td>${formatDuration(bufferAnalysis.preWorkIdleSeconds)}</td>
+        <td>${workdayTotalSeconds > 0 ? ((bufferAnalysis.preWorkIdleSeconds / workdayTotalSeconds) * 100).toFixed(2) : '0.00'}%</td>
+        <td style="color: #F44336;">❌ NOT COUNTED</td>
+      </tr>
+      <tr style="background: #FFF3E0;">
+        <td>🟡 Inter-Activity Idle Time</td>
+        <td>${bufferAnalysis.interActivityIdleSeconds}</td>
+        <td>${formatDuration(bufferAnalysis.interActivityIdleSeconds)}</td>
+        <td>${workdayTotalSeconds > 0 ? ((bufferAnalysis.interActivityIdleSeconds / workdayTotalSeconds) * 100).toFixed(2) : '0.00'}%</td>
+        <td style="color: #F44336;">❌ NOT COUNTED</td>
+      </tr>
+      <tr style="background: #FFF3E0;">
+        <td>🟡 Post-Work Idle Time</td>
+        <td>${bufferAnalysis.postWorkIdleSeconds}</td>
+        <td>${formatDuration(bufferAnalysis.postWorkIdleSeconds)}</td>
+        <td>${workdayTotalSeconds > 0 ? ((bufferAnalysis.postWorkIdleSeconds / workdayTotalSeconds) * 100).toFixed(2) : '0.00'}%</td>
+        <td style="color: #F44336;">❌ NOT COUNTED</td>
+      </tr>
+      <tr style="background: #FFEBEE;">
+        <td><strong>🔴 Total Idle/Buffer Time</strong></td>
+        <td><strong>${bufferAnalysis.totalBufferSeconds}</strong></td>
+        <td><strong>${formatDuration(bufferAnalysis.totalBufferSeconds)}</strong></td>
+        <td><strong>${bufferAnalysis.bufferPercentage.toFixed(2)}%</strong></td>
+        <td><strong style="color: #F44336;">❌ NOT COUNTED</strong></td>
+      </tr>
+      ` : ''}
+      <tr style="background: #E3F2FD; font-weight: bold;">
+        <td><strong>📊 Total Workday Time</strong></td>
+        <td><strong>${workdayTotalSeconds}</strong></td>
+        <td><strong>${formatDuration(workdayTotalSeconds)}</strong></td>
+        <td><strong>100.00%</strong></td>
+        <td><strong>—</strong></td>
+      </tr>
+    </table>
+    
+    <!-- Summary Box -->
+    <div style="background: linear-gradient(135deg, #4CAF50 0%, #66BB6A 100%); color: white; padding: 20px; border-radius: 10px; margin-top: 25px;">
+      <h4 style="font-size: 16pt; margin-bottom: 15px;">📊 Summary</h4>
+      <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px;">
+        <div>
+          <div style="font-size: 12pt; opacity: 0.9; margin-bottom: 5px;">Working Time</div>
+          <div style="font-size: 20pt; font-weight: bold;">${formatDuration(totalActivitySeconds)}</div>
+          <div style="font-size: 11pt; opacity: 0.9; margin-top: 5px;">${workdayTotalSeconds > 0 ? ((totalActivitySeconds / workdayTotalSeconds) * 100).toFixed(2) : '0.00'}% of total</div>
+        </div>
+        <div>
+          <div style="font-size: 12pt; opacity: 0.9; margin-bottom: 5px;">Idle Time</div>
+          <div style="font-size: 20pt; font-weight: bold;">${formatDuration(bufferAnalysis?.totalBufferSeconds || 0)}</div>
+          <div style="font-size: 11pt; opacity: 0.9; margin-top: 5px;">${bufferAnalysis?.bufferPercentage.toFixed(2) || '0.00'}% of total</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="page-break"></div>
 
   <!-- Statistical Analysis -->
-  ${statisticalAnalysis ? `
   <div class="section">
     <div class="section-title">📊 Statistical Analysis</div>
     <div class="section-subtitle">Mathematical insights into activity patterns</div>
     
+    <!-- Always show content - no conditional rendering -->
+    <div style="margin: 20px 0;">
+      ${statisticalAnalysis && statisticalAnalysis.totalActivities > 0 ? `
+        <table class="stats-table">
+          <tr>
+            <th>Metric</th>
+            <th>Value</th>
+            <th>Description</th>
+          </tr>
+          <tr>
+            <td><strong>Mean Duration</strong></td>
+            <td>${formatDuration(Math.round(statisticalAnalysis.mean))}</td>
+            <td>Average time per activity</td>
+          </tr>
+          <tr>
+            <td><strong>Median Duration</strong></td>
+            <td>${formatDuration(Math.round(statisticalAnalysis.median))}</td>
+            <td>Middle value when sorted</td>
+          </tr>
+          <tr>
+            <td><strong>Mode (Most Common)</strong></td>
+            <td>${statisticalAnalysis.mode}</td>
+            <td>Most frequently performed activity</td>
+          </tr>
+          <tr>
+            <td><strong>Standard Deviation</strong></td>
+            <td>${formatDuration(Math.round(statisticalAnalysis.standardDeviation))}</td>
+            <td>Consistency measure (lower = more consistent)</td>
+          </tr>
+          <tr>
+            <td><strong>Range</strong></td>
+            <td>${formatDuration(statisticalAnalysis.range.min)} - ${formatDuration(statisticalAnalysis.range.max)}</td>
+            <td>Shortest to longest activity</td>
+          </tr>
+          <tr>
+            <td><strong>Total Activities</strong></td>
+            <td>${statisticalAnalysis.totalActivities}</td>
+            <td>Number of distinct activities performed</td>
+          </tr>
+          ${statisticalAnalysis.covariance !== undefined ? `
+          <tr>
+            <td><strong>Covariance</strong></td>
+            <td>${statisticalAnalysis.covariance.toFixed(2)}</td>
+            <td>Relationship between activity frequency and duration</td>
+          </tr>
+          ` : ''}
+          ${statisticalAnalysis.correlation !== undefined ? `
+          <tr>
+            <td><strong>Correlation Coefficient</strong></td>
+            <td>${statisticalAnalysis.correlation.toFixed(3)}</td>
+            <td>Strength of relationship (-1 to 1): ${statisticalAnalysis.correlation > 0.7 ? 'Strong positive' : statisticalAnalysis.correlation > 0.3 ? 'Moderate positive' : statisticalAnalysis.correlation > -0.3 ? 'Weak' : statisticalAnalysis.correlation > -0.7 ? 'Moderate negative' : 'Strong negative'}</td>
+          </tr>
+          ` : ''}
+        </table>
+      ` : `
+        <div style="background: #FFF3E0; border-left: 4px solid #FF9800; padding: 20px; border-radius: 5px; margin: 20px 0;">
+          <h4 style="color: #E65100; margin-bottom: 10px;">⚠️ Statistical Analysis Unavailable</h4>
+          <p style="color: #333; margin: 0;">Insufficient activity data available for statistical analysis. This section requires at least 2 completed activities to calculate meaningful statistics.</p>
+        </div>
+      `}
+    </div>
+    
+    <!-- Always show basic metrics -->
+    <h3 style="margin-top: 25px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">📈 Activity Summary</h3>
+    <div class="info-grid">
+      <div class="info-card">
+        <div class="label">Total Activities</div>
+        <div class="value">${dayLogs.activities?.length || 0}</div>
+      </div>
+      <div class="info-card">
+        <div class="label">Completed Activities</div>
+        <div class="value">${dayLogs.activities?.filter(a => a.end_ts).length || 0}</div>
+      </div>
+      <div class="info-card">
+        <div class="label">Total Work Time</div>
+        <div class="value">${formatDuration(totalActivitySeconds)}</div>
+      </div>
+      <div class="info-card">
+        <div class="label">Average per Activity</div>
+        <div class="value">${dayLogs.activities?.length > 0 ? formatDuration(Math.round(totalActivitySeconds / dayLogs.activities.length)) : '0:00'}</div>
+      </div>
+    </div>
+    
+    <!-- Performance Metrics -->
+    <h3 style="margin-top: 25px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">📊 Performance Metrics</h3>
+    <div class="info-grid">
+      <div class="info-card">
+        <div class="label">Workday Duration</div>
+        <div class="value">${formatDuration(workdayTotalSeconds)}</div>
+      </div>
+      <div class="info-card">
+        <div class="label">Activity Efficiency</div>
+        <div class="value">${workdayTotalSeconds > 0 ? ((totalActivitySeconds / workdayTotalSeconds) * 100).toFixed(1) : '0.0'}%</div>
+      </div>
+      <div class="info-card">
+        <div class="label">Activities per Hour</div>
+        <div class="value">${workdayTotalSeconds > 0 ? ((dayLogs.activities?.length || 0) / (workdayTotalSeconds / 3600)).toFixed(1) : '0.0'}</div>
+      </div>
+      <div class="info-card">
+        <div class="label">Buffer Time</div>
+        <div class="value">${formatDuration(bufferAnalysis?.totalBufferSeconds || 0)}</div>
+      </div>
+    </div>
+    
+    <!-- Activity Breakdown -->
+    ${dayLogs.activities && dayLogs.activities.length > 0 ? `
+    <h3 style="margin-top: 25px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">📋 Activity Breakdown</h3>
     <table class="stats-table">
       <tr>
-        <th>Metric</th>
-        <th>Value</th>
-        <th>Description</th>
+        <th>Activity</th>
+        <th>Duration</th>
+        <th>Status</th>
+        <th>Start Time</th>
+        <th>End Time</th>
       </tr>
-      <tr>
-        <td><strong>Mean Duration</strong></td>
-        <td>${formatDuration(Math.round(statisticalAnalysis.mean))}</td>
-        <td>Average time per activity</td>
-      </tr>
-      <tr>
-        <td><strong>Median Duration</strong></td>
-        <td>${formatDuration(Math.round(statisticalAnalysis.median))}</td>
-        <td>Middle value when sorted</td>
-      </tr>
-      <tr>
-        <td><strong>Mode (Most Common)</strong></td>
-        <td>${statisticalAnalysis.mode}</td>
-        <td>Most frequently performed activity</td>
-      </tr>
-      <tr>
-        <td><strong>Standard Deviation</strong></td>
-        <td>${formatDuration(Math.round(statisticalAnalysis.standardDeviation))}</td>
-        <td>Consistency measure (lower = more consistent)</td>
-      </tr>
-      <tr>
-        <td><strong>Range</strong></td>
-        <td>${formatDuration(statisticalAnalysis.range.min)} - ${formatDuration(statisticalAnalysis.range.max)}</td>
-        <td>Shortest to longest activity</td>
-      </tr>
-      <tr>
-        <td><strong>Total Activities</strong></td>
-        <td>${statisticalAnalysis.totalActivities}</td>
-        <td>Number of distinct activities performed</td>
-      </tr>
+      ${dayLogs.activities.map((activity, idx) => {
+        const duration = activity.duration_seconds || (activity.end_ts ? Math.floor((activity.end_ts - activity.start_ts) / 1000) : 0);
+        const isCompleted = !!activity.end_ts;
+        const startTime = new Date(activity.start_ts).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+        const endTime = activity.end_ts ? new Date(activity.end_ts).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'}) : 'Ongoing';
+        
+        return `
+          <tr>
+            <td><strong>${activity.name || getActivityName(activity.type)}</strong></td>
+            <td>${formatDuration(duration)}</td>
+            <td style="color: ${isCompleted ? '#4CAF50' : '#FF9800'}">${isCompleted ? '✅ Completed' : '⏳ Ongoing'}</td>
+            <td>${startTime}</td>
+            <td>${endTime}</td>
+          </tr>
+        `;
+      }).join('')}
     </table>
+    ` : `
+    <div style="background: #E8F5E9; border-left: 4px solid #4CAF50; padding: 20px; border-radius: 5px; margin: 20px 0;">
+      <h4 style="color: #2E7D32; margin-bottom: 10px;">ℹ️ No Activities Recorded</h4>
+      <p style="color: #333; margin: 0;">No activities were recorded for this workday. Start tracking activities to see detailed analysis.</p>
+    </div>
+    `}
+  </div>
+
+  <!-- Logistics Performance Analysis -->
+  ${generateLogisticsAnalysisHTML(kpis)}
+
+  <div class="page-break"></div>
+
+  <!-- Enhanced Visual Analytics -->
+  ${stats.length > 0 ? `
+  <div class="section">
+    <div class="section-title">📈 Advanced Visual Analytics</div>
+    <div class="section-subtitle">Comprehensive charts and graphs for deep analysis</div>
+    
+    <!-- Activity Timeline -->
+    <h3 style="margin-top: 20px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">🕐 Activity Timeline</h3>
+    <div style="margin: 20px 0; background: #f8f9fa; padding: 20px; border-radius: 8px;">
+      ${generateTimelineChart(dayLogs.activities || [], 700, 200)}
+    </div>
+    
+    <!-- Pie Chart: Activity Distribution by Time -->
+    <h3 style="margin-top: 30px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">📊 Distribution by Time Spent</h3>
+    <div style="text-align: center; margin: 20px 0; background: #f8f9fa; padding: 20px; border-radius: 8px;">
+      ${generatePieChart(stats, 500)}
+    </div>
+    
+    <!-- Bar Charts Row -->
+    <div style="display: flex; gap: 20px; margin: 30px 0;">
+      <div style="flex: 1; background: #f8f9fa; padding: 20px; border-radius: 8px;">
+        <h3 style="margin-bottom: 15px; font-size: 12pt; color: #FF6B35;">Activity Frequency</h3>
+        ${generateBarChart(stats, 'frequency', 300, 250)}
+      </div>
+      <div style="flex: 1; background: #f8f9fa; padding: 20px; border-radius: 8px;">
+        <h3 style="margin-bottom: 15px; font-size: 12pt; color: #FF6B35;">Duration by Activity</h3>
+        ${generateBarChart(stats, 'duration', 300, 250)}
+      </div>
+    </div>
+    
+    <!-- Efficiency Heatmap -->
+    <h3 style="margin-top: 30px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">🔥 Activity Efficiency Heatmap</h3>
+    <div style="margin: 20px 0; background: #f8f9fa; padding: 20px; border-radius: 8px;">
+      ${generateEfficiencyHeatmap(stats, 700, 300)}
+    </div>
+    
+    <!-- Productivity Trend -->
+    <h3 style="margin-top: 30px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">📈 Hourly Productivity Trend</h3>
+    <div style="margin: 20px 0; background: #f8f9fa; padding: 20px; border-radius: 8px;">
+      ${generateProductivityTrendChart(dayLogs.activities || [], 700, 300)}
+    </div>
   </div>
   ` : ''}
 
@@ -589,8 +1860,28 @@ const generateReportHTML = (
     
     ${dayLogs.activities && dayLogs.activities.length > 0 ? dayLogs.activities.map((activity, idx) => {
       const duration = activity.end_ts ? Math.floor((activity.end_ts - activity.start_ts) / 1000) : 0;
+      
+      // Generate images HTML if photos exist
+      const imagesHTML = activity.photos && activity.photos.length > 0 ? `
+        <div style="margin-top: 15px; border-top: 1px solid #e0e0e0; padding-top: 15px;">
+          <div style="font-size: 11pt; font-weight: bold; color: #FF6B35; margin-bottom: 10px;">
+            📸 Captured Photos (${activity.photos.length})
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+            ${activity.photos.map((photoUrl, photoIdx) => `
+              <div style="position: relative; width: 150px; height: 150px; border: 2px solid #FF6B35; border-radius: 5px; overflow: hidden;">
+                <img src="${photoUrl}" alt="Activity Photo ${photoIdx + 1}" style="width: 100%; height: 100%; object-fit: cover;" />
+                <div style="position: absolute; bottom: 0; left: 0; right: 0; background: rgba(0,0,0,0.7); color: white; padding: 5px; font-size: 8pt; text-align: center;">
+                  Photo ${photoIdx + 1}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : '';
+      
       return `
-        <div class="activity-item">
+        <div class="activity-item" style="page-break-inside: avoid;">
           <div class="activity-header">
             <div>
               <div class="activity-name">#${idx + 1} ${activity.name || getActivityName(activity.type)}</div>
@@ -600,19 +1891,28 @@ const generateReportHTML = (
             </div>
             <div class="activity-duration">${formatDuration(duration)}</div>
           </div>
-          ${activity.reason ? `<div class="activity-reason">💬 Reason: ${activity.reason}</div>` : ''}
-          ${activity.photos && activity.photos.length > 0 ? `<div class="photo-count">📸 ${activity.photos.length} photo${activity.photos.length > 1 ? 's' : ''} captured</div>` : ''}
+          
+          ${activity.reason ? `
+            <div class="activity-reason" style="margin-top: 10px; padding: 12px; background: #f8f9fa; border-left: 4px solid #FF6B35; border-radius: 5px;">
+              <div style="font-weight: bold; color: #FF6B35; margin-bottom: 5px;">💬 Activity Reason:</div>
+              <div style="font-style: italic; color: #333;">${activity.reason}</div>
+            </div>
+          ` : ''}
+          
+          ${imagesHTML}
         </div>
       `;
     }).join('') : '<p>No activities recorded for this day.</p>'}
   </div>
 
-  <!-- Insights & Recommendations -->
-  ${insights.length > 0 ? `
+  <!-- Comprehensive Recommendations -->
   <div class="section">
-    <div class="section-title">💡 Insights & Recommendations</div>
-    <div class="section-subtitle">Data-driven suggestions for workflow optimization</div>
+    <div class="section-title">💡 Strategic Recommendations & Action Items</div>
+    <div class="section-subtitle">Data-driven optimization strategies for logistics excellence</div>
     
+    <!-- Performance Insights -->
+    ${insights.length > 0 ? `
+    <h3 style="margin-top: 20px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">📊 Performance Insights</h3>
     ${insights.map(insight => {
       const isSuccess = insight.startsWith('✅');
       const isWarning = insight.startsWith('⚠️');
@@ -622,8 +1922,94 @@ const generateReportHTML = (
         </div>
       `;
     }).join('')}
+    ` : ''}
+    
+    <!-- Logistics-Specific Recommendations -->
+    <h3 style="margin-top: 25px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">🚛 Logistics Optimization Strategies</h3>
+    
+    <!-- Efficiency Recommendations -->
+    <div style="background: #E8F5E9; border-left: 4px solid #4CAF50; padding: 15px; margin: 10px 0; border-radius: 5px;">
+      <h4 style="color: #2E7D32; margin-bottom: 10px;">🎯 Efficiency Improvements</h4>
+      <ul style="margin: 0; padding-left: 20px; color: #333;">
+        <li><strong>Buffer Time Reduction:</strong> Target ${kpis.efficiency.bufferEfficiency < 80 ? '15-20%' : '10-15%'} buffer time through better activity sequencing</li>
+        <li><strong>Resource Optimization:</strong> ${kpis.efficiency.resourceUtilization < 90 ? 'Increase resource utilization to 90%+ through better planning' : 'Maintain current high utilization levels'}</li>
+        <li><strong>Throughput Enhancement:</strong> ${kpis.quality.throughputRate < 8 ? 'Aim for 8+ activities per hour through process standardization' : 'Excellent throughput - consider advanced optimization'}</li>
+        <li><strong>Consistency Focus:</strong> ${kpis.quality.consistencyScore < 80 ? 'Implement standardized procedures to improve consistency' : 'Maintain high consistency standards'}</li>
+      </ul>
+    </div>
+    
+    <!-- Cost Optimization -->
+    <div style="background: #FFF3E0; border-left: 4px solid #FF9800; padding: 15px; margin: 10px 0; border-radius: 5px;">
+      <h4 style="color: #E65100; margin-bottom: 10px;">💰 Cost Optimization</h4>
+      <ul style="margin: 0; padding-left: 20px; color: #333;">
+        <li><strong>Waste Reduction:</strong> Current waste cost is $${kpis.cost.wasteCost.toFixed(2)} - target 20% reduction through better time management</li>
+        <li><strong>Cost per Activity:</strong> Current $${kpis.cost.costPerActivity.toFixed(2)} per activity - ${kpis.cost.costPerActivity > 15 ? 'focus on efficiency improvements' : 'excellent cost efficiency'}</li>
+        <li><strong>ROI Enhancement:</strong> ${kpis.roi.roi < 100 ? 'Improve ROI through value-added activities and waste reduction' : 'Strong ROI - consider scaling successful practices'}</li>
+        <li><strong>Value Generation:</strong> Current value: $${kpis.roi.estimatedValue.toFixed(2)} - explore higher-value activity opportunities</li>
+      </ul>
+    </div>
+    
+    <!-- Process Improvements -->
+    <div style="background: #E3F2FD; border-left: 4px solid #2196F3; padding: 15px; margin: 10px 0; border-radius: 5px;">
+      <h4 style="color: #0D47A1; margin-bottom: 10px;">⚙️ Process Improvements</h4>
+      <ul style="margin: 0; padding-left: 20px; color: #333;">
+        <li><strong>Activity Sequencing:</strong> Optimize activity order to minimize transition time and context switching</li>
+        <li><strong>Standardization:</strong> Create standard operating procedures for high-frequency activities</li>
+        <li><strong>Automation Opportunities:</strong> Identify repetitive tasks suitable for automation or streamlining</li>
+        <li><strong>Quality Control:</strong> Implement checkpoints to ensure consistent output quality</li>
+        <li><strong>Resource Planning:</strong> Better resource allocation based on activity complexity and duration patterns</li>
+      </ul>
+    </div>
+    
+    <!-- Technology Recommendations -->
+    <div style="background: #F3E5F5; border-left: 4px solid #9C27B0; padding: 15px; margin: 10px 0; border-radius: 5px;">
+      <h4 style="color: #4A148C; margin-bottom: 10px;">🔧 Technology & Tools</h4>
+      <ul style="margin: 0; padding-left: 20px; color: #333;">
+        <li><strong>Time Tracking:</strong> Implement advanced time tracking for granular activity analysis</li>
+        <li><strong>Analytics Dashboard:</strong> Real-time monitoring of KPIs and performance metrics</li>
+        <li><strong>Predictive Analytics:</strong> Use historical data to predict optimal activity timing and sequencing</li>
+        <li><strong>Mobile Optimization:</strong> Ensure seamless mobile access for field operations</li>
+        <li><strong>Integration:</strong> Connect with other logistics systems for end-to-end visibility</li>
+      </ul>
+    </div>
+    
+    <!-- Action Items -->
+    <h3 style="margin-top: 25px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">📋 Immediate Action Items</h3>
+    <div style="background: #FFEBEE; border-left: 4px solid #F44336; padding: 15px; margin: 10px 0; border-radius: 5px;">
+      <ol style="margin: 0; padding-left: 20px; color: #333;">
+        <li><strong>Week 1:</strong> Review and optimize activity sequencing based on timeline analysis</li>
+        <li><strong>Week 2:</strong> Implement standardized procedures for top 3 most frequent activities</li>
+        <li><strong>Week 3:</strong> Set up daily KPI monitoring and reporting</li>
+        <li><strong>Week 4:</strong> Conduct process review and identify automation opportunities</li>
+        <li><strong>Month 2:</strong> Implement advanced analytics and predictive insights</li>
+      </ol>
+    </div>
+    
+    <!-- Success Metrics -->
+    <h3 style="margin-top: 25px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">🎯 Success Metrics to Track</h3>
+    <div class="info-grid">
+      <div class="info-card">
+        <div class="label">Target Efficiency</div>
+        <div class="value">90%+</div>
+        <div style="font-size: 9pt; color: #666; margin-top: 5px;">Activity efficiency goal</div>
+      </div>
+      <div class="info-card">
+        <div class="label">Target Throughput</div>
+        <div class="value">10+ act/hr</div>
+        <div style="font-size: 9pt; color: #666; margin-top: 5px;">Activities per hour</div>
+      </div>
+      <div class="info-card">
+        <div class="label">Target ROI</div>
+        <div class="value">150%+</div>
+        <div style="font-size: 9pt; color: #666; margin-top: 5px;">Return on investment</div>
+      </div>
+      <div class="info-card">
+        <div class="label">Target Consistency</div>
+        <div class="value">85%+</div>
+        <div style="font-size: 9pt; color: #666; margin-top: 5px;">Consistency score</div>
+      </div>
+    </div>
   </div>
-  ` : ''}
 
   <!-- Footer -->
   <div class="footer">
@@ -638,18 +2024,78 @@ const generateReportHTML = (
 
 /**
  * Generate and export PDF report
+ * Returns upload result data if upload was successful
  */
-export const generateActivityPDFReport = async (options: PDFReportOptions): Promise<void> => {
+export const generateActivityPDFReport = async (options: PDFReportOptions): Promise<{ savedPath?: string; sharingAvailable?: boolean } | null> => {
   try {
-    const { dayLogs, getActivityName, username } = options;
+    console.log('📄 [PDF GENERATION] ============================================');
+    console.log('📄 [PDF GENERATION] Starting PDF generation...');
+    console.log('📄 [PDF GENERATION] Options:', {
+      hasDayLogs: !!options.dayLogs,
+      hasWorkday: !!options.dayLogs?.workday,
+      username: options.username,
+    });
+    
+    const { dayLogs, getActivityName, username, customSavePath } = options;
 
-    // Calculate all analytics
-    const bufferAnalysis = calculateBufferTime(dayLogs, getActivityName);
+    // Validate input
+    if (!dayLogs) {
+      console.error('❌ [PDF GENERATION] No day logs data provided');
+      throw new Error('No day logs data provided');
+    }
+    if (!dayLogs.workday) {
+      console.error('❌ [PDF GENERATION] No workday data available');
+      throw new Error('No workday data available');
+    }
+    
+    console.log('📄 [PDF GENERATION] Validation passed. Workday ID:', dayLogs.workday.workday_id);
+
+    console.log('📄 [PDF GENERATION] Calculating analytics...');
+    // Calculate all analytics - try enhanced buffer analysis first, fallback to legacy
+    let bufferAnalysis = null;
+    
+    try {
+      // Check if we have enhanced workday summary with buffer_times
+      if (dayLogs.summary && 'buffer_times' in dayLogs.summary) {
+        bufferAnalysis = calculateEnhancedBufferTime(dayLogs.summary as EnhancedWorkdaySummary, getActivityName, dayLogs);
+      } else {
+        // Fallback to legacy buffer analysis
+        bufferAnalysis = calculateBufferTime(dayLogs, getActivityName);
+      }
+    } catch (analysisError) {
+      console.error('❌ [PDF GENERATION] Error calculating buffer analysis:', analysisError);
+      // Continue with null buffer analysis
+    }
+    
+    console.log('📄 [PDF GENERATION] Calculating stats...');
     const stats = calculateActivityStats(dayLogs, getActivityName);
     const topActivities = getTopActivities(stats);
-    const statisticalAnalysis = calculateStatisticalAnalysis(dayLogs, getActivityName);
+    
+    // Ensure statistical analysis is calculated with error handling
+    let statisticalAnalysis = null;
+    try {
+      console.log('📄 [PDF GENERATION] Attempting statistical analysis calculation...');
+      console.log('📄 [PDF GENERATION] Activities count:', dayLogs.activities?.length || 0);
+      console.log('📄 [PDF GENERATION] Activities with end_ts:', dayLogs.activities?.filter(a => a.end_ts).length || 0);
+      
+      statisticalAnalysis = calculateStatisticalAnalysis(dayLogs, getActivityName);
+      console.log('📄 [PDF GENERATION] Statistical analysis calculated successfully:', statisticalAnalysis);
+    } catch (statError) {
+      console.error('❌ [PDF GENERATION] Error calculating statistical analysis:', statError);
+      console.error('❌ [PDF GENERATION] Error details:', {
+        message: statError?.message,
+        stack: statError?.stack,
+        activitiesCount: dayLogs.activities?.length || 0
+      });
+      statisticalAnalysis = null;
+    }
+    
     const insights = generateInsights(bufferAnalysis, stats, topActivities, statisticalAnalysis);
+    
+    console.log('📄 [PDF GENERATION] Calculating logistics KPIs...');
+    const logisticsKPIs = calculateLogisticsKPIs(dayLogs, bufferAnalysis, stats, statisticalAnalysis);
 
+    console.log('📄 [PDF GENERATION] Generating HTML...');
     // Generate HTML
     const html = generateReportHTML(
       dayLogs,
@@ -659,34 +2105,184 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
       statisticalAnalysis,
       insights,
       getActivityName,
-      username
+      username,
+      logisticsKPIs
     );
 
-    // Generate PDF
+    if (!html || html.trim().length === 0) {
+      throw new Error('Generated HTML is empty');
+    }
+
+    console.log('📄 [PDF GENERATION] HTML generated successfully, length:', html.length);
+
+    // Generate PDF with better filename
+    const dateStr = dayLogs.date || new Date().toISOString().split('T')[0];
+    const filename = `Activity_Report_${dateStr}.pdf`;
+    
+    console.log('📄 [PDF GENERATION] Calling Print.printToFileAsync...');
     const { uri } = await Print.printToFileAsync({
       html,
       base64: false,
     });
 
+    if (!uri) {
+      throw new Error('PDF generation returned empty URI');
+    }
+
     console.log('✅ PDF generated successfully:', uri);
+    console.log('📄 PDF file location:', uri);
+
+    // Save to Downloads folder (Android) or Documents folder (iOS)
+    let savedPath = '';
+    try {
+      if (Platform.OS === 'android') {
+        // Android: Try to save to Downloads folder
+        // Note: On Android 10+, direct Downloads access requires user permission
+        // We'll save to app's document directory first, then copy if possible
+        const appDocumentsDir = FileSystem.documentDirectory;
+        savedPath = appDocumentsDir + filename;
+        
+        // Copy file to app documents directory
+        await FileSystem.copyAsync({
+          from: uri,
+          to: savedPath,
+        });
+        
+        console.log('✅ PDF saved to app documents:', savedPath);
+        
+        // Try to also save to Downloads if possible (may require permissions)
+        try {
+          const downloadsPath = '/storage/emulated/0/Download/' + filename;
+          // Note: This may fail on Android 10+ without proper permissions
+          // The sharing dialog is the recommended way to save to Downloads
+          await FileSystem.copyAsync({
+            from: uri,
+            to: downloadsPath,
+          });
+          console.log('✅ PDF also saved to Downloads:', downloadsPath);
+          savedPath = downloadsPath; // Use Downloads path if successful
+        } catch (downloadsError) {
+          console.log('⚠️ Could not save to Downloads (permission required), saved to app documents instead');
+          // savedPath remains as appDocumentsDir
+        }
+      } else if (Platform.OS === 'ios') {
+        // iOS: Save to Documents folder
+        const documentsDir = FileSystem.documentDirectory;
+        savedPath = documentsDir + filename;
+        
+        // Copy file to Documents
+        await FileSystem.copyAsync({
+          from: uri,
+          to: savedPath,
+        });
+        
+        console.log('✅ PDF saved to Documents:', savedPath);
+      }
+    } catch (fileError) {
+      console.warn('⚠️ Could not save to specific location, using default location:', fileError);
+      savedPath = uri; // Fallback to original location
+    }
+
+    // Backend upload disabled - PDF will only be saved locally and shared
+    // let uploadResultData: { sequence_number?: number; file_name?: string } | null = null;
+    // if (uploadToBackend) {
+    //   try {
+    //     console.log('📤 Uploading PDF to backend...');
+    //     
+    //     // Use the original URI (from Print) or saved path - FormData needs file URI
+    //     const fileUri = savedPath || uri; // Use saved path if available, otherwise original URI
+    //     
+    //     // Verify file exists
+    //     const fileInfo = await FileSystem.getInfoAsync(fileUri);
+    //     if (!fileInfo.exists) {
+    //       throw new Error(`PDF file not found at: ${fileUri}`);
+    //     }
+    //     
+    //     console.log(`✅ PDF file found: ${fileUri} (${fileInfo.size || 0} bytes)`);
+    //     
+    //     // Prepare upload request with file URI for FormData
+    //     const uploadRequest: PDFUploadRequest = {
+    //       pdf_file: {
+    //         uri: fileUri,
+    //         name: filename, // e.g., "Activity_Report_2025-10-29.pdf"
+    //         type: 'application/pdf'
+    //       },
+    //       workday_id: dayLogs.workday?.workday_id || 'unknown',
+    //       date: dateStr, // YYYY-MM-DD format
+    //     };
+    //     
+    //     // Upload to backend
+    //     const uploadResult = await reportsService.uploadPDFReport(uploadRequest);
+    //     
+    //     if (uploadResult.success) {
+    //       console.log('✅ PDF uploaded to backend successfully');
+    //       console.log('📁 Backend file path:', uploadResult.data?.file_path);
+    //       console.log('📄 File name:', uploadResult.data?.file_name);
+    //       console.log('🆔 PDF ID:', uploadResult.data?.pdf_id);
+    //       console.log('🔢 Version number:', uploadResult.data?.sequence_number);
+    //       console.log('🔗 Download URL:', uploadResult.data?.download_url);
+    //       
+    //       // Store upload result for return
+    //       uploadResultData = {
+    //         sequence_number: uploadResult.data?.sequence_number,
+    //         file_name: uploadResult.data?.file_name,
+    //       };
+    //     } else {
+    //       console.error('❌ PDF upload failed:', uploadResult.error);
+    //       console.log('📄 PDF saved locally instead');
+    //     }
+    //   } catch (uploadError) {
+    //     console.error('❌ Error uploading PDF to backend:', uploadError);
+    //     console.log('📄 PDF saved locally instead');
+    //   }
+    // }
 
     // Check if sharing is available
     const isAvailable = await Sharing.isAvailableAsync();
     
     if (isAvailable) {
-      // Share/save the PDF
-      await Sharing.shareAsync(uri, {
-        mimeType: 'application/pdf',
-        dialogTitle: `Activity Report - ${dayLogs.date}`,
-        UTI: 'com.adobe.pdf',
-      });
+      // Share/save the PDF (use saved path if available, otherwise original uri)
+      const fileToShare = savedPath || uri;
+      
+      console.log('✅ Opening sharing dialog...');
+      console.log(`💡 PDF file to share: ${fileToShare}`);
+      if (savedPath) {
+        console.log(`💡 PDF saved to: ${savedPath}`);
+      }
+      
+      // Open sharing dialog (returns when user closes it)
+      try {
+        await Sharing.shareAsync(fileToShare, {
+          mimeType: 'application/pdf',
+          dialogTitle: `Save Activity Report - ${dateStr}`,
+          UTI: 'com.adobe.pdf',
+        });
+        console.log('✅ Sharing dialog closed');
+      } catch (shareError) {
+        console.warn('⚠️ Error with sharing dialog:', shareError);
+        // Continue anyway - PDF is still saved
+      }
     } else {
-      console.log('📄 PDF saved to:', uri);
-      alert(`PDF saved successfully!\n\nLocation: ${uri}`);
+      console.log('📄 PDF saved to:', savedPath || uri);
+      console.warn('⚠️ Sharing not available on this platform');
     }
-  } catch (error) {
-    console.error('❌ Error generating PDF report:', error);
-    throw error;
+    
+    console.log('📄 [PDF GENERATION] ============================================');
+    console.log('✅ [PDF GENERATION] PDF generation completed successfully');
+    
+    // Return file info (backend upload disabled)
+    return {
+      savedPath: savedPath || uri,
+      sharingAvailable: isAvailable,
+    };
+  } catch (error: any) {
+    console.error('❌ [PDF GENERATION] Error generating PDF report:', error);
+    console.error('❌ [PDF GENERATION] Error details:', {
+      message: error?.message,
+      stack: error?.stack,
+      name: error?.name,
+    });
+    throw error; // Re-throw so caller can handle it
   }
 };
 

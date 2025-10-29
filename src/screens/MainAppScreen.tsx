@@ -120,6 +120,9 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 
   const [isLoading, setIsLoading] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
+  const [previousActivityEndTs, setPreviousActivityEndTs] = useState<number | null>(null);
+  const [firstActivityStartTs, setFirstActivityStartTs] = useState<number | null>(null);
+  const [lastActivityEndTs, setLastActivityEndTs] = useState<number | null>(null);
   const isWorkdayLoading = isLoading || workdayLoading;
 
   const getActivityTypeDisplayName = (type: string): string => {
@@ -733,7 +736,11 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       newlyStartedWorkdayRef.current = 'NEW_WORKDAY_STARTING';
       const startTime = Date.now();
       try {
-        await dispatch(startWorkdayAction({ start_ts: startTime, tz: "Europe/Berlin" })).unwrap();
+        await dispatch(startWorkdayAction({ 
+          start_ts: startTime, 
+          tz: "Europe/Berlin",
+          first_activity_start_ts: undefined // Will be updated when first activity starts
+        })).unwrap();
         if (currentWorkday?.id) {
           newlyStartedWorkdayRef.current = currentWorkday.id;
         }
@@ -762,12 +769,77 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       setIsLoading(true);
       const finalDuration = workdayDuration;
       const finalDurationFormatted = formatTime(finalDuration);
-      if (currentActivity) await endCurrentActivity();
+      // End current activity if any
+      if (currentActivity) {
+        await endCurrentActivity();
+        // Small delay to ensure state is updated
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      
       const endTime = Date.now();
+      
+      // Try to get last activity end time from multiple sources
+      let finalLastActivityEndTs: number | undefined = undefined;
+      
+      // 1. First try: Use state variable if set
+      if (lastActivityEndTs) {
+        finalLastActivityEndTs = lastActivityEndTs;
+      } else {
+        // 2. Fallback: Get from activities list (find the activity with the latest end_ts)
+        const allActivities = Object.values(activities);
+        const activitiesWithEndTimes = allActivities.filter(a => a.id && a.startTime);
+        
+        if (activitiesWithEndTimes.length > 0) {
+          // Fetch activities from backend to get accurate end_ts
+          // Use getLogsByDate which returns DayLogsResponse with end_ts
+          try {
+            const today = new Date().toISOString().split('T')[0];
+            const logsResponse = await activityLogsService.getLogsByDate(today, 'Europe/Berlin');
+            
+            if (logsResponse.activities && logsResponse.activities.length > 0) {
+              // Find the activity with the latest end_ts
+              const sortedActivities = [...logsResponse.activities]
+                .filter(a => a.end_ts !== null)
+                .sort((a, b) => (b.end_ts || 0) - (a.end_ts || 0));
+              
+              if (sortedActivities.length > 0 && sortedActivities[0].end_ts) {
+                finalLastActivityEndTs = sortedActivities[0].end_ts;
+                console.log('🔍 [BUFFER DEBUG] Got last activity end_ts from backend:', 
+                  finalLastActivityEndTs, new Date(finalLastActivityEndTs).toISOString());
+              }
+            }
+          } catch (fetchError) {
+            console.warn('⚠️ Could not fetch activities to get last end_ts:', fetchError);
+          }
+        }
+      }
+      
+      // Debug logging for buffer time calculation
+      if (__DEV__) {
+        console.log('🔍 [BUFFER DEBUG] Ending workday:');
+        console.log('  - endTime (workday end):', endTime, new Date(endTime).toISOString());
+        console.log('  - lastActivityEndTs (state):', lastActivityEndTs, lastActivityEndTs ? new Date(lastActivityEndTs).toISOString() : 'null');
+        console.log('  - finalLastActivityEndTs (will send):', finalLastActivityEndTs, finalLastActivityEndTs ? new Date(finalLastActivityEndTs).toISOString() : 'undefined');
+        if (finalLastActivityEndTs && finalLastActivityEndTs < endTime) {
+          const bufferSeconds = Math.floor((endTime - finalLastActivityEndTs) / 1000);
+          console.log('  - Expected end_of_day buffer:', bufferSeconds, 'seconds');
+        } else if (!finalLastActivityEndTs) {
+          console.warn('  - ⚠️ WARNING: No last activity end time found! Will use workday end time.');
+        } else {
+          console.warn('  - ⚠️ WARNING: Last activity end time >= workday end time! Something is wrong.');
+        }
+      }
+      
+      // Only send last_activity_end_ts if it's different from end_ts and valid
+      const lastActivityEndTsToSend = finalLastActivityEndTs && finalLastActivityEndTs < endTime 
+        ? finalLastActivityEndTs 
+        : undefined;
+      
       const result = await dispatch(endWorkdayAction({
         workday_id: workdayId,
         end_ts: endTime,
-        tz: "Europe/Berlin" 
+        tz: "Europe/Berlin",
+        last_activity_end_ts: lastActivityEndTsToSend
       })).unwrap();
       
       newlyStartedWorkdayRef.current = null;
@@ -850,12 +922,52 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         photo = pendingPhoto;
       }
 
+      // Check if activity ID is a temporary ID (starts with "temp_" or "local_")
+      let activityIdToUse = activity.id;
+      if (activityIdToUse.startsWith('temp_') || activityIdToUse.startsWith('local_')) {
+        // Temporary ID - fetch current activity from backend to get real ID
+        if (__DEV__) {
+          console.warn(`⚠️ [DEV] Activity has temporary ID: ${activityIdToUse}, fetching real ID from backend...`);
+        }
+        
+        try {
+          const activitiesService = getActivitiesService();
+          if (workdayId) {
+            const currentActivityResponse = await activitiesService.getCurrentActivity(workdayId);
+            if (currentActivityResponse.success && currentActivityResponse.data?.activity?.id) {
+              activityIdToUse = currentActivityResponse.data.activity.id;
+              // Update activity state with real ID
+              setActivities(prev => ({
+                ...prev,
+                [currentActivity]: {
+                  ...(prev[currentActivity] || {}),
+                  id: activityIdToUse
+                }
+              }));
+              if (__DEV__) {
+                console.log(`✅ [DEV] Got real activity ID from backend: ${activityIdToUse}`);
+              }
+            } else {
+              throw new Error('Could not fetch current activity from backend');
+            }
+          } else {
+            throw new Error('No workday ID available');
+          }
+        } catch (fetchError) {
+          if (__DEV__) {
+            console.error(`❌ [DEV] Failed to fetch real activity ID:`, fetchError);
+          }
+          showToast("Cannot end activity - invalid activity ID");
+          return false;
+        }
+      }
+
       if (__DEV__) {
-        console.log(`🔍 [DEV] Ending activity: ${currentActivity}, id: ${activity.id}, endTime: ${endTime}`);
+        console.log(`🔍 [DEV] Ending activity: ${currentActivity}, id: ${activityIdToUse}, endTime: ${endTime}`);
       }
 
       const activitiesService = getActivitiesService();
-      const response = await activitiesService.endActivity(activity.id, endTime, reason, photo);
+      const response = await activitiesService.endActivity(activityIdToUse, endTime, reason, photo);
       const isSuccess = response.success || response.status === 200;
 
       if (__DEV__) {
@@ -863,6 +975,10 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
         
       if (isSuccess) {
+        // Store the end timestamp for the next activity
+        setPreviousActivityEndTs(endTime);
+        // Store as last activity end timestamp for workday end
+        setLastActivityEndTs(endTime);
         // Update activity state to inactive
         setActivities(prev => ({
           ...prev,
@@ -1078,7 +1194,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               activityType,
               startTime,
               reason,
-              photoUrl
+              photoUrl,
+              previousActivityEndTs || undefined
             );
           } catch (apiError) {
             if (__DEV__) {
@@ -1095,14 +1212,35 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         if (response.success || response.status === 200) {
           const startedActivity = response.data?.activity;
           
+          if (__DEV__) {
+            console.log(`🔍 [DEV] Activity start response:`, {
+              success: response.success,
+              status: response.status,
+              activity: startedActivity,
+              activity_id: startedActivity?.id,
+              activity_id_type: typeof startedActivity?.id,
+            });
+          }
+          
+          // Store first activity start timestamp if this is the first activity
+          if (!firstActivityStartTs) {
+            setFirstActivityStartTs(startTime);
+          }
+          
           // Update activity state to active
+          // IMPORTANT: Only use temp ID if backend didn't return an ID
+          const activityId = startedActivity?.id || (startedActivity as any)?.activity_id;
+          if (!activityId && __DEV__) {
+            console.warn(`⚠️ [DEV] Backend did not return activity ID! Response:`, response);
+          }
+          
               setActivities(prev => ({
                 ...prev,
                 [activity]: {
               ...(prev[activity] || {}), 
               isActive: true, 
               isSelected: true,
-              id: startedActivity?.id || `temp_${Date.now()}`, // Use real database ID from response
+              id: activityId || `temp_${Date.now()}`, // Use real database ID from response
               startTime: startedActivity?.start_ts || startTime
                 }
               }));
@@ -1421,7 +1559,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           activityType,
           startTime,
           finalReason,
-          finalPhotoUrl
+          finalPhotoUrl,
+          previousActivityEndTs || undefined
         );
         console.log('🚀 /activities/start response received:', response);
         
@@ -1452,6 +1591,11 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           activityType: startedActivity?.type,
           startTime: startedActivity?.start_ts || startTime
         });
+        
+        // Store first activity start timestamp if this is the first activity
+        if (!firstActivityStartTs) {
+          setFirstActivityStartTs(startTime);
+        }
         
         setActivities(prev => ({
           ...prev,

@@ -34,7 +34,7 @@ import {
   epochToBerlinDateWithDay 
 } from "@/utils/timeUtils";
 import { devReport } from "@/utils/devReport";
-import { calculateBufferTime } from "@/utils/analyticsUtils";
+import { calculateBufferTime, calculateEnhancedBufferTime, EnhancedWorkdaySummary } from "@/utils/analyticsUtils";
 import { generateActivityPDFReport } from "@/utils/pdfReportGenerator";
 import { useAppSelector } from "@/store/hooks";
 
@@ -50,30 +50,53 @@ const isAutoStartActivity = (start_ts: number): boolean => {
 };
 
 /**
- * Helper function to calculate activity duration with auto-start correction
+ * Helper function to calculate activity duration
+ * Priority: Use backend duration_seconds if available (most accurate), otherwise calculate from timestamps
  * For auto-start activities: subtract 2 hours from duration
  * For regular activities: use duration as-is
  */
 const calculateActivityDuration = (activity: any): number => {
-  if (!activity.end_ts) {
-    return activity.duration_seconds || 0;
+  // Priority 1: Use backend duration_seconds if available (most accurate)
+  // Backend calculates this correctly accounting for buffer times
+  if (activity.duration_seconds !== undefined && activity.duration_seconds !== null) {
+    // Still check for auto-start correction if needed
+    if (isAutoStartActivity(activity.start_ts)) {
+      const correctedDuration = activity.duration_seconds - 7200;
+      if (__DEV__) {
+        console.log('🔍 Auto-start activity duration correction:', {
+          activity_type: activity.type,
+          backend_duration_seconds: activity.duration_seconds,
+          corrected_duration_seconds: correctedDuration,
+          adjustment: '-2 hours (7200 seconds)'
+        });
+      }
+      return Math.max(0, correctedDuration);
+    }
+    return activity.duration_seconds;
   }
 
-  // Calculate base duration
+  // Priority 2: Calculate from timestamps if no backend duration
+  if (!activity.end_ts) {
+    return 0;
+  }
+
+  // Calculate base duration from timestamps
   const baseDuration = Math.floor((activity.end_ts - activity.start_ts) / 1000);
   
   // Check if this is an auto-start activity
   if (isAutoStartActivity(activity.start_ts)) {
     // For auto-start activities: subtract 2 hours (7200 seconds) from duration
     const correctedDuration = baseDuration - 7200;
-    console.log('🔍 Auto-start activity duration correction:', {
-      activity_type: activity.type,
-      start_ts: activity.start_ts,
-      end_ts: activity.end_ts,
-      base_duration_seconds: baseDuration,
-      corrected_duration_seconds: correctedDuration,
-      adjustment: '-2 hours (7200 seconds)'
-    });
+    if (__DEV__) {
+      console.log('🔍 Auto-start activity duration correction (from timestamps):', {
+        activity_type: activity.type,
+        start_ts: activity.start_ts,
+        end_ts: activity.end_ts,
+        base_duration_seconds: baseDuration,
+        corrected_duration_seconds: correctedDuration,
+        adjustment: '-2 hours (7200 seconds)'
+      });
+    }
     return Math.max(0, correctedDuration); // Ensure non-negative duration
   } else {
     // For regular activities: use duration as-is
@@ -156,6 +179,14 @@ const AnalyticsScreen: React.FC = () => {
   };
 
   const handleExportPDF = async () => {
+    console.log('🚀 [AnalyticsScreen] handleExportPDF called');
+    console.log('🚀 [AnalyticsScreen] dayLogs:', {
+      hasDayLogs: !!dayLogs,
+      hasWorkday: !!dayLogs?.workday,
+      workdayId: dayLogs?.workday?.workday_id,
+      activitiesCount: dayLogs?.activities?.length || 0,
+    });
+    
     if (!dayLogs || !dayLogs.workday) {
       Alert.alert(
         "No Data",
@@ -167,20 +198,25 @@ const AnalyticsScreen: React.FC = () => {
 
     try {
       setIsExportingPDF(true);
+      console.log('🚀 [AnalyticsScreen] Starting PDF generation...');
       
       if (__DEV__) {
         devReport.trackUiAction("AnalyticsScreen", "Export PDF", "handleExportPDF");
       }
 
-      await generateActivityPDFReport({
-        dayLogs,
+      const result = await generateActivityPDFReport({
+        dayLogs: dayLogs!,
         getActivityName,
         username: user?.username || 'User',
       });
 
+      console.log('🚀 [AnalyticsScreen] PDF generation completed. Result:', result);
+      
+      // Note: Sharing dialog was already opened by pdfReportGenerator
+      // Show success message after sharing dialog closes (user will see this)
       Alert.alert(
-        "Success",
-        "PDF report generated successfully! You can now view or share it.",
+        "PDF Generated Successfully!",
+        "PDF report generated successfully!\n\n📄 INSTRUCTIONS:\n1. Use the sharing dialog that opened\n2. Choose an option:\n   • Drive → Google Drive (Recommended)\n   • Save to device or Files → Downloads\n   • Or any other app\n3. After saving, find it in:\n   • Google Drive (if using Drive)\n   • File Manager → Downloads (Android)\n   • Files app (iOS)",
         [{ text: "OK" }]
       );
     } catch (error: any) {
@@ -387,9 +423,39 @@ const AnalyticsScreen: React.FC = () => {
             size={14}
             color={MEDIUM_GRAY}
           />
-          <Text style={styles.timeText}>
-            {epochToBerlinTimeWithSeconds(activity.start_ts)} - {activity.end_ts ? epochToBerlinTimeWithSeconds(activity.end_ts) : "—"}
-          </Text>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
+            <Text style={styles.timeText}>
+              {epochToBerlinTimeWithSeconds(activity.start_ts)} - {(() => {
+                // Check if backend has auto-linked (last activity end_ts = workday end_ts)
+                const isLastActivity = index === (dayLogs?.activities?.length || 0) - 1;
+                const isAutoLinked = isLastActivity && dayLogs?.workday?.end_ts && 
+                  activity.end_ts && Math.abs(activity.end_ts - dayLogs.workday.end_ts) < 1000;
+                
+                if (isAutoLinked && activity.end_ts && activity.duration_seconds) {
+                  // Calculate actual end time from start_ts + duration
+                  const actualEndTs = activity.start_ts + (activity.duration_seconds * 1000);
+                  return epochToBerlinTimeWithSeconds(actualEndTs);
+                }
+                
+                return activity.end_ts ? epochToBerlinTimeWithSeconds(activity.end_ts) : "—";
+              })()}
+            </Text>
+            {(() => {
+              // Show "(estimated)" indicator if backend auto-linked
+              const isLastActivity = index === (dayLogs?.activities?.length || 0) - 1;
+              const isAutoLinked = isLastActivity && dayLogs?.workday?.end_ts && 
+                activity.end_ts && Math.abs(activity.end_ts - dayLogs.workday.end_ts) < 1000;
+              
+              if (isAutoLinked && activity.end_ts && activity.duration_seconds) {
+                return (
+                  <Text style={{ color: '#FF6B00', fontSize: 10, marginLeft: 4 }}>
+                    (estimated)
+                  </Text>
+                );
+              }
+              return null;
+            })()}
+          </View>
         </View>
 
         {activity.reason && (
@@ -446,16 +512,85 @@ const AnalyticsScreen: React.FC = () => {
     
     const totalDuration = formatDuration(recalculatedTotalDuration);
     
-    // Calculate buffer time analysis
-    const bufferAnalysis = calculateBufferTime(dayLogs, getActivityName);
+    // Calculate buffer time analysis - try enhanced first, fallback to legacy
+    let bufferAnalysis = null;
+    if (summary && 'buffer_times' in summary && Array.isArray(summary.buffer_times)) {
+      try {
+        // Debug buffer_times from backend
+        console.log('🔍 [BUFFER DEBUG] Backend buffer_times:', {
+          buffer_times_count: summary.buffer_times.length,
+          buffer_times: summary.buffer_times.map((bt: any) => ({
+            buffer_type: bt.buffer_type,
+            start_ts: bt.start_ts,
+            end_ts: bt.end_ts,
+            duration_seconds: bt.duration_seconds,
+            start_time: new Date(bt.start_ts).toISOString(),
+            end_time: new Date(bt.end_ts).toISOString(),
+          })),
+          end_of_day_buffers: summary.buffer_times.filter((bt: any) => bt.buffer_type === 'end_of_day'),
+          last_activity_end_ts: dayLogs.activities && dayLogs.activities.length > 0 
+            ? dayLogs.activities[dayLogs.activities.length - 1].end_ts 
+            : null,
+          workday_end_ts: dayLogs.workday?.end_ts,
+        });
+        
+        bufferAnalysis = calculateEnhancedBufferTime(summary as any, getActivityName, dayLogs);
+        
+        // Debug calculated buffer analysis
+        if (bufferAnalysis) {
+          console.log('🔍 [BUFFER DEBUG] Calculated buffer analysis:', {
+            totalBufferSeconds: bufferAnalysis.totalBufferSeconds,
+            postWorkIdleSeconds: bufferAnalysis.postWorkIdleSeconds,
+            interActivityIdleSeconds: bufferAnalysis.interActivityIdleSeconds,
+            preWorkIdleSeconds: bufferAnalysis.preWorkIdleSeconds,
+          });
+        }
+      } catch (error) {
+        console.warn('Enhanced buffer analysis failed, using legacy:', error);
+        bufferAnalysis = calculateBufferTime(dayLogs, getActivityName);
+      }
+    } else {
+      console.log('🔍 [BUFFER DEBUG] No buffer_times in summary, using legacy calculation');
+      bufferAnalysis = calculateBufferTime(dayLogs, getActivityName);
+    }
     
-    // Calculate workday total duration
+    // Calculate workday total duration (this is the TRUE total)
     const workdayTotalSeconds = dayLogs.workday?.end_ts && dayLogs.workday?.start_ts
       ? Math.floor((dayLogs.workday.end_ts - dayLogs.workday.start_ts) / 1000)
       : 0;
     
+    // Calculate actual active time from activities
+    const actualActiveSeconds = recalculatedTotalDuration;
+    
+    // Get buffer time from analysis
+    const actualBufferSeconds = bufferAnalysis?.totalBufferSeconds || 0;
+    
+    // Calculate unaccounted time (rounding differences, timing precision, etc.)
+    const accountedSeconds = actualActiveSeconds + actualBufferSeconds;
+    const unaccountedSeconds = Math.max(0, workdayTotalSeconds - accountedSeconds);
+    
+    // Calculate percentages correctly based on workday total
+    const activePercentage = workdayTotalSeconds > 0 
+      ? (actualActiveSeconds / workdayTotalSeconds) * 100 
+      : 0;
+    const bufferPercentage = workdayTotalSeconds > 0 
+      ? (actualBufferSeconds / workdayTotalSeconds) * 100 
+      : 0;
+    const unaccountedPercentage = workdayTotalSeconds > 0 
+      ? (unaccountedSeconds / workdayTotalSeconds) * 100 
+      : 0;
+    
     // Debug activity duration calculation
     console.log('🔍 Activity duration debug - BACKEND DATA:', {
+      workday_total_seconds: workdayTotalSeconds,
+      actual_active_seconds: actualActiveSeconds,
+      actual_buffer_seconds: actualBufferSeconds,
+      unaccounted_seconds: unaccountedSeconds,
+      accounted_seconds: accountedSeconds,
+      active_percentage: activePercentage.toFixed(2),
+      buffer_percentage: bufferPercentage.toFixed(2),
+      unaccounted_percentage: unaccountedPercentage.toFixed(2),
+      total_percentage: (activePercentage + bufferPercentage + unaccountedPercentage).toFixed(2),
       summary_total_duration_seconds: summary.total_duration_seconds,
       formatted: totalDuration,
       by_type: summary.by_type?.map(type => ({
@@ -489,45 +624,70 @@ const AnalyticsScreen: React.FC = () => {
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Active Time:</Text>
           <Text style={[styles.summaryValue, { color: '#4CAF50' }]}>
-            {totalDuration}
-            {bufferAnalysis && ` (${bufferAnalysis.activePercentage.toFixed(1)}%)`}
+            {totalDuration} ({activePercentage.toFixed(1)}%)
           </Text>
         </View>
         
         {/* Buffer/Idle Time */}
-        {bufferAnalysis && bufferAnalysis.totalBufferSeconds > 0 && (
+        {bufferAnalysis && actualBufferSeconds > 0 && (
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Buffer/Idle Time:</Text>
             <Text style={[styles.summaryValue, { color: '#FF9800' }]}>
-              {formatDuration(bufferAnalysis.totalBufferSeconds)} ({bufferAnalysis.bufferPercentage.toFixed(1)}%)
+              {formatDuration(actualBufferSeconds)} ({bufferPercentage.toFixed(1)}%)
             </Text>
           </View>
         )}
         
-        {/* Activity Gaps Info */}
-        {bufferAnalysis && bufferAnalysis.gaps.length > 0 && (
-          <View style={styles.gapsInfoRow}>
-            <Icon name="info-outline" type="ionicon" size={16} color={MEDIUM_GRAY} />
-            <Text style={styles.gapsInfoText}>
-              {bufferAnalysis.gaps.length} activity gap{bufferAnalysis.gaps.length > 1 ? 's' : ''} detected
+        {/* Unaccounted Time (shows rounding differences) */}
+        {unaccountedSeconds > 0 && unaccountedPercentage > 0.1 && (
+          <View style={styles.summaryRow}>
+            <Text style={[styles.summaryLabel, { fontSize: moderateScale(12), color: MEDIUM_GRAY }]}>
+              Other/Unaccounted:
+            </Text>
+            <Text style={[styles.summaryValue, { fontSize: moderateScale(12), color: MEDIUM_GRAY }]}>
+              {formatDuration(unaccountedSeconds)} ({unaccountedPercentage.toFixed(1)}%)
             </Text>
           </View>
         )}
         
-        {/* Activity Breakdown */}
+        {/* Buffer Time Breakdown */}
+        {bufferAnalysis && actualBufferSeconds > 0 && (
+          <View style={styles.bufferBreakdown}>
+            {bufferAnalysis.preWorkIdleSeconds > 0 && (
+              <View style={styles.bufferBreakdownRow}>
+                <Text style={styles.bufferBreakdownLabel}>• Pre-work:</Text>
+                <Text style={styles.bufferBreakdownValue}>
+                  {formatDuration(bufferAnalysis.preWorkIdleSeconds)}
+                </Text>
+              </View>
+            )}
+            {bufferAnalysis.interActivityIdleSeconds > 0 && (
+              <View style={styles.bufferBreakdownRow}>
+                <Text style={styles.bufferBreakdownLabel}>• Between activities:</Text>
+                <Text style={styles.bufferBreakdownValue}>
+                  {formatDuration(bufferAnalysis.interActivityIdleSeconds)}
+                </Text>
+              </View>
+            )}
+            {bufferAnalysis.postWorkIdleSeconds > 0 && (
+              <View style={styles.bufferBreakdownRow}>
+                <Text style={styles.bufferBreakdownLabel}>• Post-work:</Text>
+                <Text style={styles.bufferBreakdownValue}>
+                  {formatDuration(bufferAnalysis.postWorkIdleSeconds)}
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
+        
+        {/* Activity Gaps Info - REMOVED per user request */}
+        
+        {/* Simple Activity Count */}
         <View style={styles.summaryDivider} />
-        <Text style={styles.summarySubtitle}>Activity Breakdown</Text>
-        
-        {(summary.by_type ?? []).map((typeSummary, index) => (
-          <View key={index} style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>
-              {getActivityName(typeSummary.type)}:
-            </Text>
-            <Text style={styles.summaryValue}>
-              {formatDuration(calculateActivityDuration(dayLogs.activities?.find(activity => activity.type === typeSummary.type) || typeSummary))} ({typeSummary.percent.toFixed(1)}%)
-            </Text>
-          </View>
-        ))}
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryLabel}>Total Activities:</Text>
+          <Text style={styles.summaryValue}>{dayLogs.activities?.length || 0}</Text>
+        </View>
       </View>
     );
   };
@@ -642,9 +802,46 @@ const AnalyticsScreen: React.FC = () => {
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>End Time:</Text>
-                  <Text style={styles.detailValue}>
-                    {selectedActivity.end_ts ? epochToBerlinTimeWithSeconds(selectedActivity.end_ts) : "—"}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Text style={styles.detailValue}>
+                      {(() => {
+                        if (!selectedActivity.end_ts) return "—";
+                        
+                        // Check if backend has auto-linked (last activity end_ts = workday end_ts)
+                        const activities = dayLogs?.activities || [];
+                        const isLastActivity = activities.length > 0 && 
+                          selectedActivity.id === activities[activities.length - 1].id;
+                        const isAutoLinked = isLastActivity && dayLogs?.workday?.end_ts && 
+                          selectedActivity.end_ts && Math.abs(selectedActivity.end_ts - dayLogs.workday.end_ts) < 1000;
+                        
+                        if (isAutoLinked && selectedActivity.duration_seconds) {
+                          // Calculate actual end time from start_ts + duration
+                          const actualEndTs = selectedActivity.start_ts + (selectedActivity.duration_seconds * 1000);
+                          return epochToBerlinTimeWithSeconds(actualEndTs);
+                        }
+                        
+                        return epochToBerlinTimeWithSeconds(selectedActivity.end_ts);
+                      })()}
+                    </Text>
+                    {(() => {
+                      if (!selectedActivity.end_ts) return null;
+                      
+                      const activities = dayLogs?.activities || [];
+                      const isLastActivity = activities.length > 0 && 
+                        selectedActivity.id === activities[activities.length - 1].id;
+                      const isAutoLinked = isLastActivity && dayLogs?.workday?.end_ts && 
+                        selectedActivity.end_ts && Math.abs(selectedActivity.end_ts - dayLogs.workday.end_ts) < 1000;
+                      
+                      if (isAutoLinked && selectedActivity.duration_seconds) {
+                        return (
+                          <Text style={{ color: '#FF6B00', fontSize: 12, marginLeft: 6 }}>
+                            (estimated - backend auto-linked)
+                          </Text>
+                        );
+                      }
+                      return null;
+                    })()}
+                  </View>
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Duration:</Text>
@@ -871,6 +1068,26 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: LIGHT_GRAY,
     marginVertical: verticalScale(12),
+  },
+  bufferBreakdown: {
+    marginTop: verticalScale(12),
+    paddingLeft: horizontalScale(8),
+    gap: verticalScale(6),
+  },
+  bufferBreakdownRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  bufferBreakdownLabel: {
+    fontSize: moderateScale(13),
+    color: MEDIUM_GRAY,
+    flex: 1,
+  },
+  bufferBreakdownValue: {
+    fontSize: moderateScale(13),
+    fontWeight: '500',
+    color: '#FF9800',
   },
   gapsInfoRow: {
     flexDirection: "row",
