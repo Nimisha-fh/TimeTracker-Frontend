@@ -1913,11 +1913,12 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         </ScrollView>
       )}
       
-      {/* Camera Button (general notice - no comment) */}
-      <TouchableOpacity
-        style={styles.notifyCameraButton}
-        activeOpacity={0.8}
-        onPress={async () => {
+      {/* Camera Button (general notice - no comment) - Only show when workday is active */}
+      {isWorkdayActive && (
+        <TouchableOpacity
+          style={styles.notifyCameraButton}
+          activeOpacity={0.8}
+          onPress={async () => {
           try {
             const { status } = await ImagePicker.requestCameraPermissionsAsync();
             if (status !== 'granted') {
@@ -1960,12 +1961,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       >
         <Icon name="camera-outline" type="ionicon" color={WHITE} size={moderateScale(24)} />
       </TouchableOpacity>
+      )}
 
-      {/* Comment Button (text-only notice) */}
-      <TouchableOpacity
-        style={styles.commentButton}
-        activeOpacity={0.8}
-        onPress={() => {
+      {/* Comment Button (text-only notice) - Only show when workday is active */}
+      {isWorkdayActive && (
+        <TouchableOpacity
+          style={styles.commentButton}
+          activeOpacity={0.8}
+          onPress={() => {
           console.log('[COMMENT] Button pressed, opening overlay');
           setCommentText('');
           setShowCommentOverlay(true);
@@ -1974,6 +1977,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       >
         <Icon name="chatbubble-ellipses-outline" type="ionicon" color={WHITE} size={moderateScale(24)} />
       </TouchableOpacity>
+      )}
 
       {/* Comment Overlay (inline, no navigation) */}
       {showCommentOverlay && (
