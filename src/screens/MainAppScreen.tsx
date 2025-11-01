@@ -1913,12 +1913,19 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         </ScrollView>
       )}
       
-      {/* Camera Button (general notice - no comment) - Only show when workday is active */}
-      {isWorkdayActive && (
-        <TouchableOpacity
-          style={styles.notifyCameraButton}
-          activeOpacity={0.8}
-          onPress={async () => {
+      {/* Camera Button (general notice - no comment) - Highlighted when workday is active */}
+      <TouchableOpacity
+        style={[
+          styles.notifyCameraButton,
+          !isWorkdayActive && styles.disabledNoticeButton
+        ]}
+        activeOpacity={0.8}
+        disabled={!isWorkdayActive}
+        onPress={async () => {
+          if (!isWorkdayActive) {
+            Alert.alert('Workday Not Started', 'Please start your workday first.');
+            return;
+          }
           try {
             const { status } = await ImagePicker.requestCameraPermissionsAsync();
             if (status !== 'granted') {
@@ -1959,25 +1966,30 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           }
         }}
       >
-        <Icon name="camera-outline" type="ionicon" color={WHITE} size={moderateScale(24)} />
+        <Icon name="camera-outline" type="ionicon" color={isWorkdayActive ? WHITE : MEDIUM_GRAY} size={moderateScale(24)} />
       </TouchableOpacity>
-      )}
 
-      {/* Comment Button (text-only notice) - Only show when workday is active */}
-      {isWorkdayActive && (
-        <TouchableOpacity
-          style={styles.commentButton}
-          activeOpacity={0.8}
-          onPress={() => {
+      {/* Comment Button (text-only notice) - Highlighted when workday is active */}
+      <TouchableOpacity
+        style={[
+          styles.commentButton,
+          !isWorkdayActive && styles.disabledNoticeButton
+        ]}
+        activeOpacity={0.8}
+        disabled={!isWorkdayActive}
+        onPress={() => {
+          if (!isWorkdayActive) {
+            Alert.alert('Workday Not Started', 'Please start your workday first.');
+            return;
+          }
           console.log('[COMMENT] Button pressed, opening overlay');
           setCommentText('');
           setShowCommentOverlay(true);
           console.log('[COMMENT] showCommentOverlay set to true');
         }}
       >
-        <Icon name="chatbubble-ellipses-outline" type="ionicon" color={WHITE} size={moderateScale(24)} />
+        <Icon name="chatbubble-ellipses-outline" type="ionicon" color={isWorkdayActive ? WHITE : MEDIUM_GRAY} size={moderateScale(24)} />
       </TouchableOpacity>
-      )}
 
       {/* Comment Overlay (inline, no navigation) */}
       {showCommentOverlay && (
@@ -2413,6 +2425,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 4,
     zIndex: 1000,
+  },
+  disabledNoticeButton: {
+    backgroundColor: '#BDBDBD',
+    opacity: 0.5,
   },
   commentOverlayBackdrop: {
     ...StyleSheet.absoluteFillObject,
