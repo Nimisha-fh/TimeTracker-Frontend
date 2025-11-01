@@ -18,6 +18,7 @@ import { initializeUploadsService } from "@/services/Uploads";
 import { initializeSessionsService } from "@/services/Sessions";
 import { initializeAdminService } from "@/services/AdminService";
 import { initializePhotoDatabaseService } from "@/services/PhotoDatabase";
+import { initializeNoticesService } from "@/services/notices";
 // Backend upload disabled - Reports service not needed
 // import { initializeReportsService } from "@/services/Reports";
 
@@ -125,6 +126,7 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
         initializeSessionsService(axiosInstance);
         initializeAdminService(axiosInstance);
         initializePhotoDatabaseService(axiosInstance);
+        initializeNoticesService(axiosInstance);
         // Backend upload disabled - Reports service not needed
         // initializeReportsService(axiosInstance);
         
@@ -231,6 +233,13 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
           if (!authState.authReady) {
             if (__DEV__) console.log("Ignoring 401 during boot - authReady=false");
             return Promise.reject(error);
+          }
+
+          // 🔥 BACKGROUND REFRESH GUARD: Don't logout on background workday refresh 401
+          const isBackgroundWorkdayRefresh = originalRequest.url === "/workday/current";
+          if (isBackgroundWorkdayRefresh) {
+            if (__DEV__) console.log("🔍 [DEV] Background workday refresh 401, will retry with token refresh");
+            // Continue to token refresh attempt below, but don't show alerts
           }
 
           try {

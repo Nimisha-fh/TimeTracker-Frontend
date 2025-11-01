@@ -37,6 +37,7 @@ import { devReport } from "@/utils/devReport";
 import { calculateBufferTime, calculateEnhancedBufferTime, EnhancedWorkdaySummary } from "@/utils/analyticsUtils";
 import { generateActivityPDFReport } from "@/utils/pdfReportGenerator";
 import { useAppSelector } from "@/store/hooks";
+import { getNoticesService } from "@/services/notices";
 
 /**
  * Helper function to detect if an activity is auto-started
@@ -204,10 +205,25 @@ const AnalyticsScreen: React.FC = () => {
         devReport.trackUiAction("AnalyticsScreen", "Export PDF", "handleExportPDF");
       }
 
+      // Fetch notices for the selected date to include in PDF
+      let notices = undefined;
+      try {
+        const noticesService = getNoticesService();
+        const noticesData = await noticesService.getNotices({
+          date: selectedDate,
+          scope: 'org',
+          limit: 50,
+        });
+        notices = noticesData?.items || [];
+      } catch (noticeErr) {
+        console.warn('Could not fetch notices for PDF, skipping section:', noticeErr);
+      }
+
       const result = await generateActivityPDFReport({
         dayLogs: dayLogs!,
         getActivityName,
         username: user?.username || 'User',
+        notices,
       });
 
       console.log('🚀 [AnalyticsScreen] PDF generation completed. Result:', result);

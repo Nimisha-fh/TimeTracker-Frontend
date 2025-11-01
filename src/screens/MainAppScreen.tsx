@@ -41,6 +41,7 @@ import {
 import { devReport } from "@/utils/devReport";
 import { getUploadsService } from "@/services/Uploads";
 import { getSharedTimerService } from "@/services/SharedTimer";
+import { getNoticesService } from "@/services/notices";
 import ActivityRequirementsModal from "@/components/ActivityRequirementsModal";
 
 interface MainAppScreenProps {
@@ -124,6 +125,10 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const [firstActivityStartTs, setFirstActivityStartTs] = useState<number | null>(null);
   const [lastActivityEndTs, setLastActivityEndTs] = useState<number | null>(null);
   const isWorkdayLoading = isLoading || workdayLoading;
+
+  // Comment overlay state (inline, no navigation)
+  const [showCommentOverlay, setShowCommentOverlay] = useState(false);
+  const [commentText, setCommentText] = useState('');
 
   const getActivityTypeDisplayName = (type: string): string => {
     const typeMap: Record<string, string> = {
@@ -418,6 +423,30 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     }
   };
 
+  // Upload helper that returns image id for notice creation
+  const uploadPhotoForNotice = async (uri: string): Promise<{ imageId: string; photoUrl: string } | null> => {
+    try {
+      const file = {
+        uri,
+        type: 'image/jpeg',
+        name: `photo_${Date.now()}.jpg`,
+        size: 0,
+      } as any;
+      const uploadsService = getUploadsService();
+      const response = await uploadsService.uploadPhoto(file, 'notify', workdayId || undefined);
+      if (response.success && response.data) {
+        // Support both snake_case and camelCase
+        const imageId = response.data.id || response.data.image_id;
+        const photoUrl = response.data.photoUrl || response.data.photo_url;
+        if (!imageId || !photoUrl) return null;
+        return { imageId, photoUrl };
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  };
+
   const handlePhotoSelection = async (
     setPhotoFunction: (uri: string) => void,
     context: "waiting" | "pause" | "notify"
@@ -496,7 +525,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         setTimeout(() => {
           if (authReady && user) {
             if (__DEV__) console.log('🔍 [DEV] Auth hydrated, rehydrating workday state...');
-            dispatch(getWorkdayState()).catch((e) => { if (__DEV__) console.warn('rehydrate err', e); });
+            dispatch(getWorkdayState()).catch((e) => {
+              // Silently ignore 401 on background refresh; token may have expired
+              if (e?.status === 401) {
+                if (__DEV__) console.log('🔍 [DEV] Workday refresh 401 (token expired), ignoring');
+                return;
+              }
+              if (__DEV__) console.warn('rehydrate err', e);
+            });
           }
         }, 500);
         return;
@@ -507,7 +543,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
       lastFocusRef.current = now;
       if (!authReady) return;
-      if (user) dispatch(getWorkdayState()).catch((e) => { if (__DEV__) console.warn('rehydrate err', e); });
+      if (user) dispatch(getWorkdayState()).catch((e) => {
+        // Silently ignore 401 on background refresh
+        if (e?.status === 401) {
+          if (__DEV__) console.log('🔍 [DEV] Workday refresh 401 (token expired), ignoring');
+          return;
+        }
+        if (__DEV__) console.warn('rehydrate err', e);
+      });
     }, [user, dispatch, authReady])
   );
 
@@ -643,8 +686,13 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
       setIsInitializing(true);
       await dispatch(getWorkdayState()).unwrap();
-    } catch (error) {
-      if (__DEV__) console.error('🔍 [DEV] Error initializing workday status:', error);
+    } catch (error: any) {
+      // Silently ignore 401 errors (token expired during background sync)
+      if (error?.status === 401) {
+        if (__DEV__) console.log('🔍 [DEV] Workday init 401 (token expired), ignoring');
+      } else {
+        if (__DEV__) console.error('🔍 [DEV] Error initializing workday status:', error);
+      }
       setWorkdayDuration(0);
     } finally {
       setIsInitializing(false);
@@ -728,7 +776,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     if (isLoading) return;
     try {
       setIsLoading(true);
-      await dispatch(getWorkdayState()).unwrap();
+      await dispatch(getWorkdayState()).unwrap().catch((e) => {
+        // Ignore 401 on pre-check; proceed to start if no active workday
+        if (e?.status === 401) {
+          if (__DEV__) console.log('🔍 [DEV] Workday pre-check 401, proceeding');
+          return;
+        }
+        throw e;
+      });
       if (currentWorkday && isWorkdayActive) {
         Alert.alert("Workday Already Started", "Your workday is already active and running!");
         return;
@@ -1858,7 +1913,122 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
         </ScrollView>
       )}
       
-      
+      {/* Camera Button (general notice - no comment) */}
+      <TouchableOpacity
+        style={styles.notifyCameraButton}
+        activeOpacity={0.8}
+        onPress={async () => {
+          try {
+            const { status } = await ImagePicker.requestCameraPermissionsAsync();
+            if (status !== 'granted') {
+              Alert.alert('Permission Required', 'Camera permission is required to capture photos.');
+              return;
+            }
+
+            const result = await ImagePicker.launchCameraAsync({
+              mediaTypes: ImagePicker.MediaTypeOptions.Images,
+              allowsEditing: false,
+              quality: 0.7,
+              base64: false,
+              exif: false,
+            });
+
+            if (!result.canceled && result.assets && result.assets.length > 0) {
+              const uri = result.assets[0].uri;
+              console.log('[NOTICE] Photo captured, uploading and creating notice (no comment)');
+              const uploaded = await uploadPhotoForNotice(uri);
+              if (uploaded && uploaded.imageId) {
+                try {
+                  const notices = getNoticesService();
+                  await notices.createNotice({
+                    mediaIds: [uploaded.imageId],
+                    visibilityScope: 'org',
+                  });
+                  Alert.alert('Posted', 'Your photo notice has been posted.');
+                } catch (err) {
+                  Alert.alert('Error', 'Failed to post notice. Please try again.');
+                }
+              } else {
+                Alert.alert('Error', 'Failed to upload photo. Please try again.');
+              }
+            }
+          } catch (e) {
+            console.error('Notify camera error', e);
+            Alert.alert('Error', 'Failed to capture photo. Please try again.');
+          }
+        }}
+      >
+        <Icon name="camera-outline" type="ionicon" color={WHITE} size={moderateScale(24)} />
+      </TouchableOpacity>
+
+      {/* Comment Button (text-only notice) */}
+      <TouchableOpacity
+        style={styles.commentButton}
+        activeOpacity={0.8}
+        onPress={() => {
+          console.log('[COMMENT] Button pressed, opening overlay');
+          setCommentText('');
+          setShowCommentOverlay(true);
+          console.log('[COMMENT] showCommentOverlay set to true');
+        }}
+      >
+        <Icon name="chatbubble-ellipses-outline" type="ionicon" color={WHITE} size={moderateScale(24)} />
+      </TouchableOpacity>
+
+      {/* Comment Overlay (inline, no navigation) */}
+      {showCommentOverlay && (
+        <View style={styles.commentOverlayBackdrop} pointerEvents="auto">
+          {console.log('[COMMENT] Rendering overlay')}
+          <View style={styles.commentOverlayCard}>
+            <Text style={styles.commentOverlayTitle}>Now you can add extra comment on photo</Text>
+            <TextInput
+              placeholder="Type your comment..."
+              value={commentText}
+              onChangeText={setCommentText}
+              multiline
+              maxLength={1000}
+              autoFocus
+              style={styles.commentOverlayInput}
+            />
+            <Text style={styles.commentOverlayCounter}>{commentText.length}/1000</Text>
+            <View style={styles.commentOverlayActions}>
+              <TouchableOpacity
+                style={[styles.commentOverlayButton, styles.commentOverlaySecondary]}
+                onPress={() => {
+                  setShowCommentOverlay(false);
+                  setCommentText('');
+                }}
+              >
+                <Text style={styles.commentOverlaySecondaryText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.commentOverlayButton, styles.commentOverlayPrimary]}
+                onPress={async () => {
+                  const trimmed = commentText.trim();
+                  if (!trimmed) {
+                    showToast('Comment is empty. Please type something.');
+                    return;
+                  }
+                  try {
+                    setShowCommentOverlay(false);
+                    const notices = getNoticesService();
+                    await notices.createNotice({
+                      text: trimmed,
+                      visibilityScope: 'org',
+                    });
+                    setCommentText('');
+                    Alert.alert('Posted', 'Your comment has been posted.');
+                  } catch (err) {
+                    Alert.alert('Error', 'Failed to post comment. Please try again.');
+                  }
+                }}
+              >
+                <Text style={styles.commentOverlayPrimaryText}>Post</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
 
 
 
@@ -2205,6 +2375,102 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 4,
     elevation: 3,
+  },
+  notifyCameraButton: {
+    position: 'absolute',
+    right: horizontalScale(20),
+    bottom: verticalScale(70),
+    backgroundColor: PRIMARY_ORANGE,
+    width: moderateScale(56),
+    height: moderateScale(56),
+    borderRadius: moderateScale(28),
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    zIndex: 1000,
+  },
+  commentButton: {
+    position: 'absolute',
+    right: horizontalScale(20),
+    bottom: verticalScale(120),
+    backgroundColor: '#607D8B',
+    width: moderateScale(56),
+    height: moderateScale(56),
+    borderRadius: moderateScale(28),
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    zIndex: 1000,
+  },
+  commentOverlayBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 9999,
+    elevation: 9999,
+  },
+  commentOverlayCard: {
+    width: '90%',
+    backgroundColor: WHITE,
+    borderRadius: moderateScale(12),
+    padding: horizontalScale(16),
+    elevation: 10000,
+  },
+  commentOverlayTitle: {
+    fontSize: moderateScale(16),
+    fontWeight: '700',
+    color: DARK_GRAY,
+    marginBottom: verticalScale(8),
+  },
+  commentOverlayInput: {
+    minHeight: verticalScale(100),
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
+    borderRadius: moderateScale(8),
+    padding: horizontalScale(12),
+    textAlignVertical: 'top',
+    color: DARK_GRAY,
+    backgroundColor: WHITE,
+  },
+  commentOverlayCounter: {
+    textAlign: 'right',
+    marginTop: verticalScale(6),
+    color: MEDIUM_GRAY,
+    fontSize: moderateScale(12),
+  },
+  commentOverlayActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginTop: verticalScale(12),
+  },
+  commentOverlayButton: {
+    paddingVertical: verticalScale(10),
+    paddingHorizontal: horizontalScale(14),
+    borderRadius: moderateScale(8),
+    marginLeft: horizontalScale(8),
+  },
+  commentOverlayPrimary: {
+    backgroundColor: PRIMARY_ORANGE,
+  },
+  commentOverlayPrimaryText: {
+    color: WHITE,
+    fontWeight: '600',
+  },
+  commentOverlaySecondary: {
+    backgroundColor: '#f1f1f1',
+  },
+  commentOverlaySecondaryText: {
+    color: '#333',
+    fontWeight: '600',
   },
   summaryTitle: {
     fontSize: moderateScale(18),

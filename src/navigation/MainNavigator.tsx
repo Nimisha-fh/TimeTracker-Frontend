@@ -2,6 +2,7 @@ import React from "react";
 import { createStackNavigator } from "@react-navigation/stack";
 import { MainStackParamList } from "./types";
 import BottomTabNavigator from "./BottomTabNavigator";
+import NoticeComposeScreen from "@/screens/NoticeComposeScreen";
 import {
   PRIMARY_ORANGE,
   DARK_GRAY,
@@ -31,6 +32,14 @@ const MainNavigator: React.FC = () => {
         component={BottomTabNavigator}
         options={{
           headerShown: false,
+        }}
+      />
+      <Stack.Screen
+        name="NoticeCompose"
+        component={NoticeComposeScreen}
+        options={{
+          headerShown: true,
+          title: 'New Notice',
         }}
       />
     </Stack.Navigator>

@@ -1,14 +1,17 @@
 import React from "react";
-import { View, Image, StyleSheet, Text } from "react-native";
+import { View, Image, StyleSheet, Text, TouchableOpacity } from "react-native";
 import { WHITE, PRIMARY_ORANGE, DARK_GRAY } from "@/constants/colors";
 import { horizontalScale, verticalScale, moderateScale } from "@/utils/scaleUtils";
 import { useAppSelector } from "@/store/hooks";
+import { Icon } from "@rneui/themed";
 
 interface CustomHeaderProps {
   title?: string;
+  rightActionIconName?: string; // ionicon name, e.g., "camera-outline"
+  onRightActionPress?: () => void;
 }
 
-const CustomHeader: React.FC<CustomHeaderProps> = ({ title }) => {
+const CustomHeader: React.FC<CustomHeaderProps> = ({ title, rightActionIconName, onRightActionPress }) => {
   // FIX: Added user name display by accessing Redux store
   const { user } = useAppSelector((state) => state.auth);
   
@@ -22,7 +25,17 @@ const CustomHeader: React.FC<CustomHeaderProps> = ({ title }) => {
         />
       </View>
       
+      <View style={styles.centerSection}>
+        {!!title && <Text style={styles.titleText}>{title}</Text>}
+      </View>
+      
       <View style={styles.rightSection}>
+        {/* Right action (optional) */}
+        {rightActionIconName && onRightActionPress && (
+          <TouchableOpacity onPress={onRightActionPress} style={styles.rightActionButton} activeOpacity={0.8}>
+            <Icon name={rightActionIconName} type="ionicon" color={PRIMARY_ORANGE} size={moderateScale(22)} />
+          </TouchableOpacity>
+        )}
         {/* FIX: Display user's name at the top */}
         {user && (
           <View style={styles.userInfo}>
@@ -61,6 +74,15 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "flex-start",
   },
+  centerSection: {
+    flex: 1,
+    alignItems: "center",
+  },
+  titleText: {
+    fontSize: moderateScale(16),
+    fontWeight: "700",
+    color: DARK_GRAY,
+  },
   logo: {
     height: verticalScale(35),
     width: horizontalScale(80),
@@ -68,6 +90,15 @@ const styles = StyleSheet.create({
   rightSection: {
     flex: 2,
     alignItems: "flex-end",
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: horizontalScale(10),
+  },
+  rightActionButton: {
+    paddingHorizontal: horizontalScale(8),
+    paddingVertical: verticalScale(6),
+    borderRadius: moderateScale(8),
+    backgroundColor: 'transparent',
   },
   userInfo: {
     alignItems: "flex-end",

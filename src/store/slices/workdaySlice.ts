@@ -37,7 +37,11 @@ export const getCurrentWorkday = createAsyncThunk(
         return rejectWithValue(response.error || "Failed to get current workday");
       }
     } catch (error: any) {
-      return rejectWithValue(error.message || "Failed to get current workday");
+      // Pass status through so we can handle 401 specially
+      return rejectWithValue({
+        message: error.message || "Failed to get current workday",
+        status: error.status || error.response?.status
+      });
     }
   }
 );
@@ -132,9 +136,17 @@ const workdaySlice = createSlice({
       })
       .addCase(getCurrentWorkday.rejected, (state, action) => {
         state.loading = false;
-        state.error = action.payload as string;
-        state.currentWorkday = null;
-        state.isActive = false;
+        const errorPayload = action.payload as any;
+        // Don't clear workday state for 401 (token expired during background refresh)
+        if (errorPayload?.status === 401) {
+          state.error = null; // Silently ignore
+          // Keep existing workday state completely unchanged
+          if (__DEV__) console.log('🔍 [REDUX] getCurrentWorkday 401 - keeping existing state');
+        } else {
+          state.error = errorPayload?.message || errorPayload || "Failed to get current workday";
+          state.currentWorkday = null;
+          state.isActive = false;
+        }
       })
       // Start workday
       .addCase(startWorkday.pending, (state) => {

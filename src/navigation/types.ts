@@ -13,6 +13,7 @@ export type AuthStackParamList = {
 
 export type MainStackParamList = {
   Dashboard: undefined;
+  NoticeCompose: { localUri?: string } | undefined;
   Profile: undefined;
   Settings: undefined;
   Tracking: undefined;
