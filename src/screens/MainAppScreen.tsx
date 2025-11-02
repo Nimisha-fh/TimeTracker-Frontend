@@ -76,6 +76,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const [workdaySummary, setWorkdaySummary] = useState<WorkdaySummary | null>(null);
   
   const workdayId = currentWorkday?.id || null;
+  
+  // Helper to get workday date in YYYY-MM-DD format (Berlin timezone)
+  const getWorkdayDate = (): string | undefined => {
+    if (!currentWorkday?.start_ts) return undefined;
+    const date = new Date(currentWorkday.start_ts);
+    // Format as YYYY-MM-DD in Berlin timezone
+    return date.toISOString().split('T')[0];
+  };
 
   React.useEffect(() => {
     if (__DEV__) {
@@ -1951,6 +1959,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
                   await notices.createNotice({
                     mediaIds: [uploaded.imageId],
                     visibilityScope: 'org',
+                    workdayId: workdayId || undefined,
+                    workdayDate: getWorkdayDate(),
                   });
                   Alert.alert('Posted', 'Your photo notice has been posted.');
                 } catch (err) {
@@ -1970,26 +1980,29 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       </TouchableOpacity>
 
       {/* Comment Button (text-only notice) - Highlighted when workday is active */}
-      <TouchableOpacity
-        style={[
-          styles.commentButton,
-          !isWorkdayActive && styles.disabledNoticeButton
-        ]}
-        activeOpacity={0.8}
-        disabled={!isWorkdayActive}
-        onPress={() => {
-          if (!isWorkdayActive) {
-            Alert.alert('Workday Not Started', 'Please start your workday first.');
-            return;
-          }
-          console.log('[COMMENT] Button pressed, opening overlay');
-          setCommentText('');
-          setShowCommentOverlay(true);
-          console.log('[COMMENT] showCommentOverlay set to true');
-        }}
-      >
-        <Icon name="chatbubble-ellipses-outline" type="ionicon" color={isWorkdayActive ? WHITE : MEDIUM_GRAY} size={moderateScale(24)} />
-      </TouchableOpacity>
+      <View style={styles.commentButtonContainer}>
+        <TouchableOpacity
+          style={[
+            styles.commentButton,
+            !isWorkdayActive && styles.disabledNoticeButton
+          ]}
+          activeOpacity={0.8}
+          disabled={!isWorkdayActive}
+          onPress={() => {
+            if (!isWorkdayActive) {
+              Alert.alert('Workday Not Started', 'Please start your workday first.');
+              return;
+            }
+            console.log('[COMMENT] Button pressed, opening overlay');
+            setCommentText('');
+            setShowCommentOverlay(true);
+            console.log('[COMMENT] showCommentOverlay set to true');
+          }}
+        >
+          <Icon name="chatbubble-ellipses-outline" type="ionicon" color={isWorkdayActive ? WHITE : MEDIUM_GRAY} size={moderateScale(24)} />
+        </TouchableOpacity>
+        <Text style={[styles.commentButtonLabel, !isWorkdayActive && styles.disabledButtonLabel]}>Add extra comment for a picture</Text>
+      </View>
 
       {/* Comment Overlay (inline, no navigation) */}
       {showCommentOverlay && (
@@ -2031,6 +2044,8 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
                     await notices.createNotice({
                       text: trimmed,
                       visibilityScope: 'org',
+                      workdayId: workdayId || undefined,
+                      workdayDate: getWorkdayDate(),
                     });
                     setCommentText('');
                     Alert.alert('Posted', 'Your comment has been posted.');
@@ -2409,10 +2424,14 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     zIndex: 1000,
   },
-  commentButton: {
+  commentButtonContainer: {
     position: 'absolute',
-    right: horizontalScale(20),
+    right: horizontalScale(10),
     bottom: verticalScale(120),
+    alignItems: 'flex-end',
+    zIndex: 1000,
+  },
+  commentButton: {
     backgroundColor: '#607D8B',
     width: moderateScale(56),
     height: moderateScale(56),
@@ -2424,11 +2443,24 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.3,
     shadowRadius: 4,
-    zIndex: 1000,
+  },
+  commentButtonLabel: {
+    marginTop: verticalScale(4),
+    marginRight: horizontalScale(10),
+    fontSize: moderateScale(10),
+    fontWeight: '600',
+    color: '#FF5252',
+    textShadowColor: 'rgba(0,0,0,0.3)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
+    textAlign: 'right',
   },
   disabledNoticeButton: {
     backgroundColor: '#BDBDBD',
     opacity: 0.5,
+  },
+  disabledButtonLabel: {
+    color: MEDIUM_GRAY,
   },
   commentOverlayBackdrop: {
     ...StyleSheet.absoluteFillObject,

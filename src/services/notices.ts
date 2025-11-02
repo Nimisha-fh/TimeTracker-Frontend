@@ -6,6 +6,8 @@ export interface CreateNoticeRequest {
   visibilityScope: 'org' | 'team' | 'custom';
   targetIds?: string[];
   clientId?: string;
+  workdayId?: string;
+  workdayDate?: string; // YYYY-MM-DD format
 }
 
 export interface GetNoticesParams {

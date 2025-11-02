@@ -208,14 +208,30 @@ const AnalyticsScreen: React.FC = () => {
       // Fetch notices for the selected date to include in PDF
       let notices = undefined;
       try {
+        console.log('[PDF] Fetching notices for date:', selectedDate);
         const noticesService = getNoticesService();
         const noticesData = await noticesService.getNotices({
           date: selectedDate,
           scope: 'org',
           limit: 50,
         });
+        console.log('[PDF] Notices response:', JSON.stringify(noticesData, null, 2));
         notices = noticesData?.items || [];
+        console.log('[PDF] Notices count:', notices.length);
+        if (notices.length > 0) {
+          console.log('[PDF] First notice:', JSON.stringify(notices[0], null, 2));
+          notices.forEach((notice, i) => {
+            console.log(`[PDF] Notice ${i + 1} - photoUrl:`, notice.photoUrl);
+            console.log(`[PDF] Notice ${i + 1} - attachments:`, JSON.stringify(notice.attachments, null, 2));
+            if (notice.attachments && notice.attachments.length > 0) {
+              console.log(`[PDF] Notice ${i + 1} - first attachment URL:`, notice.attachments[0].url);
+            }
+          });
+        } else {
+          console.log('[PDF] No notices found for date:', selectedDate);
+        }
       } catch (noticeErr) {
+        console.error('[PDF] Failed to fetch notices:', noticeErr);
         console.warn('Could not fetch notices for PDF, skipping section:', noticeErr);
       }
 
