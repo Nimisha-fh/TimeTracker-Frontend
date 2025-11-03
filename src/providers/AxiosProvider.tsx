@@ -46,10 +46,10 @@ const getApiBaseUrl = (): string => {
     // Try to detect if it's an emulator
     // In development mode, default to emulator IP for Android
     if (__DEV__) {
-      // For Android emulator, use 10.0.2.2 which maps to host machine's localhost
-      console.log('🌐 [AXIOS] Development mode detected, using Android emulator IP (10.0.2.2)');
-      console.log('🌐 [AXIOS] If you are using a real device, change API_BASE_URL to 192.168.178.157:8000');
-      return "http://10.0.2.2:8000";
+      // Use LAN IP for both emulator and real device (works better for this network)
+      console.log('🌐 [AXIOS] Development mode detected, using LAN IP (192.168.178.157)');
+      console.log('🌐 [AXIOS] This works for both Android emulator and real devices on this network');
+      return "http://192.168.178.157:8000";
     } else {
       // Production mode - assume real device, use LAN IP
       const isEmulator = Constants?.deviceName?.includes('emulator') ||
@@ -101,7 +101,7 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
   // Create axios instance
   const axiosInstance = axios.create({
     baseURL: API_BASE_URL,
-    timeout: 10000,
+    timeout: 30000, // 30 seconds - increased for file uploads
     headers: {
       "Content-Type": "application/json",
     },

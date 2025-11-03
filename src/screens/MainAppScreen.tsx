@@ -432,14 +432,17 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   };
 
   // Upload helper that returns image id for notice creation
-  const uploadPhotoForNotice = async (uri: string): Promise<{ imageId: string; photoUrl: string } | null> => {
+  const uploadPhotoForNotice = async (uri: string, asset?: any): Promise<{ imageId: string; photoUrl: string } | null> => {
     try {
+      // Create file object - match exact format from ActivityRequirementsModal
       const file = {
         uri,
-        type: 'image/jpeg',
         name: `photo_${Date.now()}.jpg`,
-        size: 0,
+        type: 'image/jpeg'
       } as any;
+      
+      console.log('[UPLOAD] File object being sent:', file);
+      
       const uploadsService = getUploadsService();
       const response = await uploadsService.uploadPhoto(file, 'notify', workdayId || undefined);
       if (response.success && response.data) {
@@ -1950,9 +1953,16 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             });
 
             if (!result.canceled && result.assets && result.assets.length > 0) {
-              const uri = result.assets[0].uri;
+              const asset = result.assets[0];
+              const uri = asset.uri;
               console.log('[NOTICE] Photo captured, uploading and creating notice (no comment)');
-              const uploaded = await uploadPhotoForNotice(uri);
+              console.log('[NOTICE] Asset info:', { 
+                width: asset.width, 
+                height: asset.height, 
+                fileSize: asset.fileSize,
+                type: asset.type 
+              });
+              const uploaded = await uploadPhotoForNotice(uri, asset);
               if (uploaded && uploaded.imageId) {
                 try {
                   const notices = getNoticesService();

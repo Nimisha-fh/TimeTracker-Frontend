@@ -2162,6 +2162,21 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
 
     console.log('📄 [PDF GENERATION] Generating HTML...');
     console.log('📄 [PDF GENERATION] Notices to include:', notices?.length || 0);
+    if (notices && notices.length > 0) {
+      notices.forEach((notice, i) => {
+        console.log(`📄 [PDF GENERATION] Notice ${i + 1}:`, {
+          id: notice.id,
+          hasText: !!notice.text,
+          textLength: notice.text?.length || 0,
+          hasPhotoUrl: !!notice.photoUrl,
+          photoUrl: notice.photoUrl,
+          hasAttachments: !!notice.attachments,
+          attachmentsCount: notice.attachments?.length || 0,
+          firstAttachmentUrl: notice.attachments?.[0]?.url,
+          mediaIds: notice.mediaIds,
+        });
+      });
+    }
     // Generate HTML
     const html = generateReportHTML(
       dayLogs,

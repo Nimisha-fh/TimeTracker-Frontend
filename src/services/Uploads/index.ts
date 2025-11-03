@@ -26,7 +26,7 @@ class UploadsService {
     this.axiosInstance = axiosInstance;
   }
 
-  // 🔥 NEW: Upload photo with specification-compliant API
+  // 🔥 NEW: Upload photo using native fetch (better FormData support in React Native)
   async uploadPhoto(
     file: any,
     context?: "waiting" | "pause" | "notify",
@@ -42,9 +42,21 @@ class UploadsService {
         activityType
       });
 
+      // Get auth token
+      const { secureTokenStorage } = await import('@/utils/secureStorage');
+      const token = await secureTokenStorage.getAccessToken();
+
+      if (!token) {
+        return {
+          success: false,
+          error: "No auth token available",
+          status: 401,
+        };
+      }
+
       // Create FormData for multipart upload
       const formData = new FormData();
-      formData.append('file', file);
+      formData.append('file', file as any);
 
       if (context) {
         formData.append('context', context);
@@ -56,20 +68,81 @@ class UploadsService {
         formData.append('activity_type', activityType);
       }
 
-      const response = await this.axiosInstance.post("/uploads/photo", formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
-      });
+      const uploadUrl = `${this.axiosInstance.defaults.baseURL}/uploads/photo`;
+      console.log('[UPLOAD] Sending request to:', uploadUrl);
+      console.log('[UPLOAD] FormData keys:', Array.from(formData.keys ? formData.keys() : []));
+      console.log('[UPLOAD] File object:', file);
+      console.log('[UPLOAD] Using native fetch with retry logic');
+      
+      // Use native fetch with retry logic for network failures
+      let response: Response | null = null;
+      let lastError: Error | null = null;
+      const maxRetries = 3;
+      
+      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          console.log(`[UPLOAD] Attempt ${attempt}/${maxRetries}...`);
+          response = await fetch(uploadUrl, {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${token}`,
+              // Don't set Content-Type - let FormData set it with boundary
+            },
+            body: formData,
+          });
+          
+          // If we get a response, break out of retry loop
+          console.log('[UPLOAD] Response received, status:', response.status);
+          break;
+        } catch (err: any) {
+          lastError = err;
+          console.warn(`[UPLOAD] Attempt ${attempt} failed:`, err.message);
+          
+          if (attempt < maxRetries) {
+            // Wait before retrying (exponential backoff)
+            const waitTime = 1000 * attempt;
+            console.log(`[UPLOAD] Retrying in ${waitTime}ms...`);
+            await new Promise(resolve => setTimeout(resolve, waitTime));
+          }
+        }
+      }
+      
+      if (!response) {
+        throw lastError || new Error('Upload failed after retries');
+      }
+
+      const responseData = await response.json();
+      console.log('[UPLOAD] Response data:', responseData);
+
+      if (!response.ok) {
+        return {
+          success: false,
+          error: responseData.message || responseData.detail || 'Upload failed',
+          data: responseData.data,
+          status: response.status,
+          customCode: responseData.custom_code,
+        };
+      }
 
       return {
-        success: response.data.success,
-        data: response.data.data,
-        message: response.data.message,
-        customCode: response.data.custom_code,
+        success: responseData.success,
+        data: responseData.data,
+        message: responseData.message,
+        customCode: responseData.custom_code,
       };
     } catch (error: any) {
       console.error("Upload photo error:", error);
+      console.error("Upload photo error details:", {
+        message: error.message,
+        code: error.code,
+        status: error.response?.status,
+        data: error.response?.data,
+        config: {
+          url: error.config?.url,
+          baseURL: error.config?.baseURL,
+          method: error.config?.method,
+        }
+      });
 
       // 🔥 FIX: Handle standardized error codes
       if (error.response?.status === 400 && error.response?.data?.custom_code === 'INVALID_FILE_TYPE') {

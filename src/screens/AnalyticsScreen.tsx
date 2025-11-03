@@ -220,13 +220,40 @@ const AnalyticsScreen: React.FC = () => {
         console.log('[PDF] Notices count:', notices.length);
         if (notices.length > 0) {
           console.log('[PDF] First notice:', JSON.stringify(notices[0], null, 2));
-          notices.forEach((notice, i) => {
+          
+          // Convert image URLs to base64 data URLs for PDF embedding
+          for (let i = 0; i < notices.length; i++) {
+            const notice = notices[i];
             console.log(`[PDF] Notice ${i + 1} - photoUrl:`, notice.photoUrl);
             console.log(`[PDF] Notice ${i + 1} - attachments:`, JSON.stringify(notice.attachments, null, 2));
-            if (notice.attachments && notice.attachments.length > 0) {
-              console.log(`[PDF] Notice ${i + 1} - first attachment URL:`, notice.attachments[0].url);
+            
+            let imageUrl = notice.photoUrl || notice.attachments?.[0]?.url;
+            if (imageUrl) {
+              // Replace emulator IP with actual host IP for network access
+              imageUrl = imageUrl.replace('http://10.0.2.2:8000', 'http://192.168.178.157:8000');
+              console.log(`[PDF] Notice ${i + 1} - Original URL:`, notice.photoUrl || notice.attachments?.[0]?.url);
+              console.log(`[PDF] Notice ${i + 1} - Corrected URL for fetch:`, imageUrl);
+              try {
+                const response = await fetch(imageUrl);
+                if (response.ok) {
+                  const blob = await response.blob();
+                  const reader = new FileReader();
+                  const base64Promise = new Promise<string>((resolve) => {
+                    reader.onloadend = () => resolve(reader.result as string);
+                    reader.readAsDataURL(blob);
+                  });
+                  const base64Data = await base64Promise;
+                  console.log(`[PDF] Notice ${i + 1} - Converted to base64, length:`, base64Data.length);
+                  // Store base64 in photoUrl for PDF rendering
+                  (notices[i] as any).photoUrl = base64Data;
+                } else {
+                  console.error(`[PDF] Notice ${i + 1} - Failed to fetch image:`, response.status);
+                }
+              } catch (imgErr) {
+                console.error(`[PDF] Notice ${i + 1} - Error fetching image:`, imgErr);
+              }
             }
-          });
+          }
         } else {
           console.log('[PDF] No notices found for date:', selectedDate);
         }
