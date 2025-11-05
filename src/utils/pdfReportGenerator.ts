@@ -53,12 +53,21 @@ interface Notice {
   activityName?: string; // Activity display name
 }
 
+interface ReduxNotice {
+  id?: string;
+  type: 'camera' | 'comment';
+  clickTime: number;
+  activityName: string;
+  createdAt?: string;
+}
+
 interface PDFReportOptions {
   dayLogs: DayLogsResponse;
   getActivityName: (type: string) => string;
   username?: string;
   customSavePath?: string; // Optional custom path for development/testing
   notices?: Notice[]; // User notices with photos and comments
+  reduxNotices?: ReduxNotice[]; // Frontend notice data (activity name + click time)
   // Backend upload disabled
   // uploadToBackend?: boolean; // Whether to upload PDF to backend
   // userId?: string; // User ID for backend upload
@@ -213,9 +222,9 @@ const generateBarChart = (stats: ActivityStats[], type: 'frequency' | 'duration'
 };
 
 /**
- * Generate Timeline Chart for activity flow
+ * Generate Timeline with Table + Visual Bars (Option 4)
  */
-const generateTimelineChart = (activities: any[], width: number, height: number): string => {
+const generateTimelineChart = (activities: any[], width: number): string => {
   if (!activities || activities.length === 0) return '<p>No activity data available</p>';
   
   const sortedActivities = [...activities]
@@ -224,64 +233,42 @@ const generateTimelineChart = (activities: any[], width: number, height: number)
   
   if (sortedActivities.length === 0) return '<p>No complete activities available</p>';
   
-  const startTime = sortedActivities[0].start_ts;
-  const endTime = sortedActivities[sortedActivities.length - 1].end_ts;
-  const totalDuration = endTime - startTime;
-  
   const colors = ['#FF6B35', '#FFA500', '#FFD700', '#4CAF50', '#2196F3', '#9C27B0', '#E91E63', '#00BCD4'];
-  
-  const timelineItems = sortedActivities.map((activity, idx) => {
-    const relativeStart = ((activity.start_ts - startTime) / totalDuration) * (width - 100);
-    const relativeDuration = ((activity.end_ts - activity.start_ts) / totalDuration) * (width - 100);
-    const y = 30 + (idx % 3) * 40; // Stack in rows of 3
-    
-    return {
-      x: relativeStart + 50,
-      y,
-      width: Math.max(relativeDuration, 20), // Minimum width for visibility
-      height: 25,
-      color: colors[idx % colors.length],
-      name: activity.name || activity.type,
-      duration: formatDuration(Math.floor((activity.end_ts - activity.start_ts) / 1000)),
-    };
-  });
+  const maxDuration = Math.max(...sortedActivities.map(a => (a.end_ts - a.start_ts) / 1000));
   
   return `
-    <svg width="${width}" height="${height}" style="max-width: 100%;">
-      <!-- Timeline axis -->
-      <line x1="50" y1="20" x2="${width - 50}" y2="20" stroke="#333" stroke-width="2"/>
-      
-      <!-- Time markers -->
-      ${Array.from({length: 6}, (_, i) => {
-        const x = 50 + (i * (width - 100) / 5);
-        const time = new Date(startTime + (i * totalDuration / 5));
+    <div style="font-family: Arial, sans-serif;">
+      <h4 style="margin: 0 0 15px 0; color: #333; font-size: 11pt;">Activity Timeline - ${sortedActivities.length} activities</h4>
+      ${sortedActivities.map((activity, idx) => {
+        const duration = Math.floor((activity.end_ts - activity.start_ts) / 1000);
+        const percentage = (duration / maxDuration) * 100;
+        const color = colors[idx % colors.length];
+        
         return `
-          <line x1="${x}" y1="15" x2="${x}" y2="25" stroke="#333" stroke-width="1"/>
-          <text x="${x}" y="35" text-anchor="middle" font-size="8pt" fill="#666">
-            ${time.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
-          </text>
+          <div style="margin-bottom: 15px; padding: 12px; background: #f8f9fa; border-radius: 8px; border-left: 4px solid ${color};">
+            <div style="display: flex; align-items: center; margin-bottom: 8px;">
+              <div style="width: 28px; height: 28px; background: #333; color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 10pt; margin-right: 10px;">
+                ${idx + 1}
+              </div>
+              <div style="font-weight: bold; font-size: 11pt; color: #333; flex: 1;">
+                ${activity.name || activity.type}
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: auto auto auto; gap: 10px; margin-bottom: 8px; font-size: 9pt; color: #666;">
+              <div><strong>Start:</strong> ${epochToBerlinTimeWithSeconds(activity.start_ts)}</div>
+              <div><strong>End:</strong> ${epochToBerlinTimeWithSeconds(activity.end_ts)}</div>
+              <div><strong>Duration:</strong> ${formatDuration(duration)}</div>
+            </div>
+            <div style="background: #e0e0e0; height: 24px; border-radius: 12px; overflow: hidden; position: relative;">
+              <div style="background: ${color}; height: 100%; width: ${percentage}%; border-radius: 12px; transition: width 0.3s;"></div>
+              <div style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; color: ${percentage > 50 ? 'white' : '#333'}; font-weight: bold; font-size: 8pt;">
+                ${percentage.toFixed(0)}% of longest activity
+              </div>
+            </div>
+          </div>
         `;
       }).join('')}
-      
-      <!-- Activity bars -->
-      ${timelineItems.map((item, idx) => `
-        <rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" 
-              fill="${item.color}" rx="3" stroke="#fff" stroke-width="1"/>
-        <text x="${item.x + item.width/2}" y="${item.y + item.height/2 + 3}" 
-              text-anchor="middle" font-size="7pt" fill="#fff" font-weight="bold">
-          ${item.name.length > 8 ? item.name.substring(0, 6) + '...' : item.name}
-        </text>
-        <text x="${item.x + item.width/2}" y="${item.y + item.height + 12}" 
-              text-anchor="middle" font-size="6pt" fill="#666">
-          ${item.duration}
-        </text>
-      `).join('')}
-      
-      <!-- Legend -->
-      <text x="50" y="${height - 10}" font-size="9pt" fill="#666">
-        Activity Timeline - ${timelineItems.length} activities
-      </text>
-    </svg>
+    </div>
   `;
 };
 
@@ -450,7 +437,7 @@ const generateProductivityTrendChart = (activities: any[], width: number, height
 };
 
 /**
- * Generate detailed work/idle timeline with exact timestamps
+ * Generate detailed work/idle timeline - Table + Vertical Format (Options 1 & 2)
  */
 const generateDetailedTimeline = (
   dayLogs: DayLogsResponse,
@@ -484,7 +471,7 @@ const generateDetailedTimeline = (
     activity?: any;
   }> = [];
 
-  // Pre-work idle
+  // Pre-activity idle (before first activity starts)
   const firstActivity = sortedActivities[0];
   if (firstActivity.start_ts > workdayStart) {
     const preIdle = Math.floor((firstActivity.start_ts - workdayStart) / 1000);
@@ -494,144 +481,134 @@ const generateDetailedTimeline = (
         start: workdayStart,
         end: firstActivity.start_ts,
         duration: preIdle,
-        label: 'Pre-work Idle Time',
+        label: '⏸️ Pre-Activity Buffer (Before Work Started)',
       });
     }
   }
 
-  // Activities and gaps
+  // Activities and gaps between them
   sortedActivities.forEach((activity, idx) => {
-    // Add activity segment
+    // Add activity segment (WORK time)
     const activityDuration = activity.duration_seconds || Math.floor((activity.end_ts - activity.start_ts) / 1000);
     segments.push({
       type: 'work',
       start: activity.start_ts,
       end: activity.end_ts,
       duration: activityDuration,
-      label: activity.name || getActivityName(activity.type),
+      label: `✅ ${activity.name || getActivityName(activity.type)}`,
       activity,
     });
 
-    // Add gap after this activity (except for last one)
+    // Add gap/buffer between this activity and the next one
     if (idx < sortedActivities.length - 1) {
       const nextActivity = sortedActivities[idx + 1];
       if (nextActivity.start_ts > activity.end_ts) {
         const gapDuration = Math.floor((nextActivity.start_ts - activity.end_ts) / 1000);
         if (gapDuration > 0) {
+          const currentActivityName = activity.name || getActivityName(activity.type);
+          const nextActivityName = nextActivity.name || getActivityName(nextActivity.type);
           segments.push({
             type: 'idle',
             start: activity.end_ts,
             end: nextActivity.start_ts,
             duration: gapDuration,
-            label: 'Between Activities',
+            label: `⏸️ Between Activities Buffer (${currentActivityName} → ${nextActivityName})`,
           });
         }
       }
     }
   });
 
-  // Post-work idle
+  // Post-activity idle (after last activity ends)
   const lastActivity = sortedActivities[sortedActivities.length - 1];
   if (lastActivity.end_ts && workdayEnd > lastActivity.end_ts) {
     const postIdle = Math.floor((workdayEnd - lastActivity.end_ts) / 1000);
     if (postIdle > 0) {
+      const lastActivityName = lastActivity.name || getActivityName(lastActivity.type);
       segments.push({
         type: 'idle',
         start: lastActivity.end_ts,
         end: workdayEnd,
         duration: postIdle,
-        label: 'Post-work Idle Time',
+        label: `⏸️ Post-Activity Buffer (After ${lastActivityName})`,
       });
     }
   }
 
-  const chartWidth = 700;
-  const chartHeight = 100 + (segments.length * 60);
-  const segmentHeight = 50;
-  const marginTop = 80;
-  const marginLeft = 120;
-
+  // Vertical Timeline Format + Table
   return `
-    <svg width="${chartWidth}" height="${chartHeight}" style="max-width: 100%;">
-      <!-- Title -->
-      <text x="${chartWidth/2}" y="20" text-anchor="middle" font-size="14pt" font-weight="bold" fill="#333">
-        Detailed Work/Idle Timeline - Exact Time Breakdown
-      </text>
+    <div style="font-family: Arial, sans-serif;">
+      <h4 style="margin: 0 0 15px 0; color: #333; font-size: 11pt;">Work/Idle Timeline - ${segments.length} segments</h4>
       
-      <!-- Time axis -->
-      <line x1="${marginLeft}" y1="${marginTop - 20}" x2="${chartWidth - 20}" y2="${marginTop - 20}" stroke="#333" stroke-width="2"/>
+      <!-- Table Format -->
+      <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 9pt;">
+        <thead>
+          <tr style="background: #FF6B35; color: white;">
+            <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Type</th>
+            <th style="padding: 8px; text-align: left; border: 1px solid #ddd;">Activity/Buffer</th>
+            <th style="padding: 8px; text-align: center; border: 1px solid #ddd;">Start Time</th>
+            <th style="padding: 8px; text-align: center; border: 1px solid #ddd;">End Time</th>
+            <th style="padding: 8px; text-align: center; border: 1px solid #ddd;">Duration</th>
+            <th style="padding: 8px; text-align: center; border: 1px solid #ddd;">Visual</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${segments.map((segment, idx) => {
+            const isWork = segment.type === 'work';
+            const bgColor = idx % 2 === 0 ? '#f8f9fa' : '#ffffff';
+            const typeColor = isWork ? '#4CAF50' : '#F44336';
+            const typeLabel = isWork ? '✅ Work' : '⏸️ Buffer';
+            const startStr = epochToBerlinTimeWithSeconds(segment.start);
+            const endStr = epochToBerlinTimeWithSeconds(segment.end);
+            const maxSegmentDuration = Math.max(...segments.map(s => s.duration));
+            const barWidth = (segment.duration / maxSegmentDuration) * 100;
+            
+            return `
+              <tr style="background: ${bgColor};">
+                <td style="padding: 8px; border: 1px solid #ddd;">
+                  <span style="display: inline-block; padding: 3px 8px; background: ${typeColor}; color: white; border-radius: 4px; font-size: 8pt; font-weight: bold;">
+                    ${typeLabel}
+                  </span>
+                </td>
+                <td style="padding: 8px; border: 1px solid #ddd; font-weight: 600;">
+                  ${segment.label.replace(/⏸️|✅/g, '').trim()}
+                </td>
+                <td style="padding: 8px; border: 1px solid #ddd; text-align: center; font-family: monospace;">
+                  ${startStr}
+                </td>
+                <td style="padding: 8px; border: 1px solid #ddd; text-align: center; font-family: monospace;">
+                  ${endStr}
+                </td>
+                <td style="padding: 8px; border: 1px solid #ddd; text-align: center; font-weight: bold;">
+                  ${formatDuration(segment.duration)}
+                </td>
+                <td style="padding: 8px; border: 1px solid #ddd;">
+                  <div style="background: #e0e0e0; height: 18px; border-radius: 4px; overflow: hidden;">
+                    <div style="background: ${typeColor}; height: 100%; width: ${barWidth}%; border-radius: 4px;"></div>
+                  </div>
+                </td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
       
-      <!-- Time markers -->
-      ${Array.from({length: 6}, (_, i) => {
-        const x = marginLeft + (i * (chartWidth - marginLeft - 20) / 5);
-        const time = new Date(workdayStart + (i * totalDuration / 5));
-        const timeStr = time.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
-        return `
-          <line x1="${x}" y1="${marginTop - 25}" x2="${x}" y2="${marginTop - 15}" stroke="#333" stroke-width="2"/>
-          <text x="${x}" y="${marginTop - 30}" text-anchor="middle" font-size="9pt" fill="#666" font-weight="bold">
-            ${timeStr}
-          </text>
-        `;
-      }).join('')}
-      
-      <!-- Segments -->
-      ${segments.map((segment, idx) => {
-        const relativeStart = ((segment.start - workdayStart) / totalDuration) * (chartWidth - marginLeft - 20);
-        const relativeDuration = (segment.duration * 1000 / totalDuration) * (chartWidth - marginLeft - 20);
-        const x = marginLeft + relativeStart;
-        const y = marginTop + (idx * segmentHeight);
-        const width = Math.max(relativeDuration, 2); // Minimum width for visibility
-        
-        const isWork = segment.type === 'work';
-        const color = isWork ? '#4CAF50' : '#F44336';
-        const lightColor = isWork ? '#81C784' : '#E57373';
-        
-        const startTime = new Date(segment.start);
-        const endTime = new Date(segment.end);
-        const startStr = startTime.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
-        const endStr = endTime.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
-        
-        return `
-          <!-- Segment bar -->
-          <rect x="${x}" y="${y}" width="${width}" height="${segmentHeight - 10}" 
-                fill="${color}" stroke="#fff" stroke-width="1" rx="3" opacity="0.8"/>
-          
-          <!-- Label on left -->
-          <text x="${marginLeft - 10}" y="${y + segmentHeight/2}" text-anchor="end" font-size="9pt" fill="#333" font-weight="bold">
-            ${isWork ? '🟢 WORK' : '🔴 IDLE'}
-          </text>
-          
-          <!-- Details on segment -->
-          ${width > 50 ? `
-            <text x="${x + width/2}" y="${y + segmentHeight/2 - 10}" text-anchor="middle" font-size="8pt" fill="#fff" font-weight="bold">
-              ${segment.label.length > 20 ? segment.label.substring(0, 17) + '...' : segment.label}
-            </text>
-            <text x="${x + width/2}" y="${y + segmentHeight/2 + 5}" text-anchor="middle" font-size="7pt" fill="#fff">
-              ${formatDuration(segment.duration)}
-            </text>
-          ` : `
-            <text x="${x + width + 5}" y="${y + segmentHeight/2}" text-anchor="start" font-size="7pt" fill="#333">
-              ${segment.label}: ${formatDuration(segment.duration)}
-            </text>
-          `}
-          
-          <!-- Timestamps tooltip area -->
-          <rect x="${x}" y="${y + segmentHeight - 10}" width="${width}" height="10" fill="${lightColor}" opacity="0.6"/>
-          <text x="${x + width/2}" y="${y + segmentHeight - 2}" text-anchor="middle" font-size="7pt" fill="#fff" font-weight="bold">
-            ${startStr} → ${endStr}
-          </text>
-        `;
-      }).join('')}
-      
-      <!-- Legend -->
-      <g transform="translate(${chartWidth - 200}, ${marginTop})">
-        <rect x="0" y="0" width="180" height="60" fill="#f8f9fa" stroke="#ddd" stroke-width="1" rx="5"/>
-        <rect x="10" y="10" width="20" height="15" fill="#4CAF50"/>
-        <text x="35" y="21" font-size="9pt" fill="#333">Work Time (Counted)</text>
-        <rect x="10" y="35" width="20" height="15" fill="#F44336"/>
-        <text x="35" y="46" font-size="9pt" fill="#333">Idle Time (Not Counted)</text>
-      </g>
-    </svg>
+      <!-- Summary -->
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px;">
+        <div style="padding: 10px; background: #E8F5E9; border-left: 4px solid #4CAF50; border-radius: 4px;">
+          <div style="font-size: 8pt; color: #666; margin-bottom: 3px;">Total Work Time</div>
+          <div style="font-size: 12pt; font-weight: bold; color: #2E7D32;">
+            ${formatDuration(segments.filter(s => s.type === 'work').reduce((sum, s) => sum + s.duration, 0))}
+          </div>
+        </div>
+        <div style="padding: 10px; background: #FFEBEE; border-left: 4px solid #F44336; border-radius: 4px;">
+          <div style="font-size: 8pt; color: #666; margin-bottom: 3px;">Total Buffer Time</div>
+          <div style="font-size: 12pt; font-weight: bold; color: #C62828;">
+            ${formatDuration(segments.filter(s => s.type === 'idle').reduce((sum, s) => sum + s.duration, 0))}
+          </div>
+        </div>
+      </div>
+    </div>
   `;
 };
 
@@ -899,7 +876,7 @@ const generateLogisticsAnalysisHTML = (kpis: any): string => {
       <div class="section-subtitle">Comprehensive KPIs and economic metrics for operational excellence</div>
       
       <!-- Key Performance Indicators -->
-      <h3 style="margin-top: 20px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">📊 Key Performance Indicators</h3>
+      <h3 style="margin-top: 10px; margin-bottom: 8px; font-size: 13pt; color: #FF6B35;">📊 Key Performance Indicators</h3>
       <div class="info-grid">
         <div class="info-card">
           <div class="label">Activity Efficiency</div>
@@ -1051,7 +1028,8 @@ const generateReportHTML = (
   getActivityName: (type: string) => string,
   username?: string,
   logisticsKPIs?: any,
-  notices?: Notice[]
+  notices?: Notice[],
+  reduxNotices?: ReduxNotice[]
 ): string => {
   const date = dayLogs.date;
   const workday = dayLogs.workday;
@@ -1062,10 +1040,8 @@ const generateReportHTML = (
 
   const totalActivitySeconds = stats.reduce((sum, s) => sum + s.totalSeconds, 0);
   
-  // Count photos from both activities AND notices
-  const activityPhotos = dayLogs.activities?.reduce((sum, a) => sum + (a.photos?.length || 0), 0) || 0;
-  const noticePhotos = notices?.filter(n => n.photoUrl || (n.attachments && n.attachments.length > 0)).length || 0;
-  const totalPhotoCount = activityPhotos + noticePhotos;
+  // Count total notices (photos + comments)
+  const totalNoticeCount = notices?.length || 0;
   
   // Calculate productivity score (0-100)
   const productivityScore = bufferAnalysis
@@ -1093,18 +1069,36 @@ const generateReportHTML = (
     
     body {
       font-family: 'Helvetica Neue', Arial, sans-serif;
-      font-size: 11pt;
-      line-height: 1.6;
+      font-size: 10pt;
+      line-height: 1.3;
       color: #333;
-      padding: 20px;
+      padding: 10px;
       background: #fff;
+    }
+    
+    @page {
+      size: A4;
+      margin: 10mm;
+    }
+    
+    @media print {
+      body {
+        orphans: 3;
+        widows: 3;
+      }
+    }
+    
+    h3 {
+      margin-top: 10px !important;
+      margin-bottom: 8px !important;
+      font-size: 13pt !important;
     }
     
     .header {
       text-align: center;
-      padding: 30px 0;
+      padding: 15px 0;
       border-bottom: 3px solid #FF6B35;
-      margin-bottom: 30px;
+      margin-bottom: 15px;
     }
     
     .header h1 {
@@ -1126,17 +1120,18 @@ const generateReportHTML = (
     }
     
     .section {
-      margin-bottom: 30px;
+      margin-bottom: 10px;
       page-break-inside: avoid;
+      page-break-after: auto;
     }
     
     .section-title {
-      font-size: 18pt;
+      font-size: 16pt;
       font-weight: bold;
       color: #FF6B35;
       border-bottom: 2px solid #FF6B35;
-      padding-bottom: 8px;
-      margin-bottom: 15px;
+      padding-bottom: 5px;
+      margin-bottom: 10px;
     }
     
     .section-subtitle {
@@ -1148,27 +1143,27 @@ const generateReportHTML = (
     .executive-summary {
       background: linear-gradient(135deg, #FF6B35 0%, #FFA500 100%);
       color: white;
-      padding: 25px;
-      border-radius: 10px;
-      margin-bottom: 30px;
+      padding: 12px;
+      border-radius: 8px;
+      margin-bottom: 12px;
     }
     
     .executive-summary h2 {
-      font-size: 20pt;
-      margin-bottom: 15px;
+      font-size: 16pt;
+      margin-bottom: 8px;
     }
     
     .summary-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 15px;
-      margin-top: 15px;
+      gap: 10px;
+      margin-top: 10px;
     }
     
     .summary-card {
       background: rgba(255, 255, 255, 0.2);
-      padding: 15px;
-      border-radius: 8px;
+      padding: 10px;
+      border-radius: 6px;
       text-align: center;
     }
     
@@ -1187,14 +1182,14 @@ const generateReportHTML = (
     .info-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 15px;
-      margin-bottom: 20px;
+      gap: 8px;
+      margin-bottom: 10px;
     }
     
     .info-card {
       background: #f8f9fa;
       border-left: 4px solid #FF6B35;
-      padding: 15px;
+      padding: 8px;
       border-radius: 5px;
     }
     
@@ -1317,9 +1312,9 @@ const generateReportHTML = (
     .activity-item {
       background: white;
       border: 1px solid #e0e0e0;
-      border-radius: 8px;
-      padding: 15px;
-      margin: 12px 0;
+      border-radius: 6px;
+      padding: 8px;
+      margin: 5px 0;
       page-break-inside: avoid;
     }
     
@@ -1437,8 +1432,8 @@ const generateReportHTML = (
         <span class="label">Total Activities</span>
       </div>
       <div class="summary-card">
-        <span class="value">${totalPhotoCount}</span>
-        <span class="label">Photos Captured</span>
+        <span class="value">${totalNoticeCount}</span>
+        <span class="label">Notices</span>
       </div>
       <div class="summary-card">
         <span class="value">${productivityScore.toFixed(0)}%</span>
@@ -1609,6 +1604,7 @@ const generateReportHTML = (
     </div>
   </div>
 
+  ${statisticalAnalysis && statisticalAnalysis.totalActivities > 0 ? `
   <div class="page-break"></div>
 
   <!-- Statistical Analysis -->
@@ -1617,7 +1613,7 @@ const generateReportHTML = (
     <div class="section-subtitle">Mathematical insights into activity patterns</div>
     
     <!-- Always show content - no conditional rendering -->
-    <div style="margin: 20px 0;">
+    <div style="margin: 20px 0;">`  : ''}
       ${statisticalAnalysis && statisticalAnalysis.totalActivities > 0 ? `
         <table class="stats-table">
           <tr>
@@ -1755,6 +1751,7 @@ const generateReportHTML = (
     </div>
     `}
   </div>
+  ` : ''}
 
   <!-- Logistics Performance Analysis -->
   ${generateLogisticsAnalysisHTML(kpis)}
@@ -1769,8 +1766,8 @@ const generateReportHTML = (
     
     <!-- Activity Timeline -->
     <h3 style="margin-top: 20px; margin-bottom: 15px; font-size: 14pt; color: #FF6B35;">🕐 Activity Timeline</h3>
-    <div style="margin: 20px 0; background: #f8f9fa; padding: 20px; border-radius: 8px;">
-      ${generateTimelineChart(dayLogs.activities || [], 700, 200)}
+    <div style="margin: 15px 0;">
+      ${generateTimelineChart(dayLogs.activities || [], 850)}
     </div>
     
     <!-- Pie Chart: Activity Distribution by Time -->
@@ -1938,6 +1935,63 @@ const generateReportHTML = (
     }).join('') : '<p>No activities recorded for this day.</p>'}
   </div>
 
+  ${notices && notices.length > 0 ? `
+  <!-- Additional Notices & Comments (After Activity Log) -->
+  <div style="page-break-before: auto; margin-top: 20px; padding: 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
+    <h2 style="color: white; font-size: 18pt; margin-bottom: 20px; display: flex; align-items: center;">
+      📸 Additional Notices & Comments
+    </h2>
+    <div style="background: white; border-radius: 8px; padding: 20px;">
+      ${notices.map((notice, index) => {
+        try {
+          // Find Redux data for this notice to get exact click time and activity
+          const reduxNotice = reduxNotices?.find(n => n.id === notice.id);
+          const displayTime = reduxNotice 
+            ? epochToBerlinTimeWithSeconds(reduxNotice.clickTime)
+            : new Date(notice.createdAt).toLocaleString();
+          const iconType = reduxNotice?.type === 'camera' ? '📷' : reduxNotice?.type === 'comment' ? '💬' : '📸';
+          const activityName = reduxNotice ? reduxNotice.activityName : 'Unknown';
+          
+          // Get the photo URL safely
+          const photoUrl = notice.photoUrl || (notice.attachments && notice.attachments.length > 0 ? notice.attachments[0].url : null);
+        
+        return `
+        <div style="margin-bottom: ${index < notices.length - 1 ? '10px' : '0'}; padding-bottom: ${index < notices.length - 1 ? '10px' : '0'}; border-bottom: ${index < notices.length - 1 ? '1px solid #e0e0e0' : 'none'};">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <div style="font-weight: 600; color: #333; font-size: 10pt;">
+              👤 ${notice.author?.fullName || notice.author?.username || 'User'}
+            </div>
+            <div style="font-size: 9pt; color: #666;">
+              ${iconType} ${activityName} • ${displayTime}
+            </div>
+          </div>
+          
+          ${photoUrl ? `
+            <div style="margin: 15px 0; text-align: center;">
+              <img src="${photoUrl}" 
+                   style="max-width: 100%; max-height: 400px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);" 
+                   alt="Notice photo" />
+            </div>
+          ` : ''}
+          
+          ${notice.text ? `
+            <div style="background: #f8f9fa; padding: 12px; border-radius: 6px; border-left: 4px solid #667eea; margin-top: ${photoUrl ? '15px' : '0'};">
+              <div style="font-size: 10pt; color: #444; line-height: 1.6;">
+                ${notice.text}
+              </div>
+            </div>
+          ` : ''}
+        </div>
+        `;
+        } catch (noticeError) {
+          console.error('Error rendering notice:', noticeError);
+          return '<div style="color: red; padding: 10px;">Error rendering notice</div>';
+        }
+      }).join('')}
+    </div>
+  </div>
+  ` : ''}
+
   <!-- Comprehensive Recommendations -->
   <div class="section">
     <div class="section-title">💡 Strategic Recommendations & Action Items</div>
@@ -2044,74 +2098,6 @@ const generateReportHTML = (
     </div>
   </div>
 
-  ${notices && notices.length > 0 ? `
-  <!-- Additional Notices Section -->
-  <div style="page-break-before: auto; margin-top: 30px; padding: 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
-    <h2 style="color: white; font-size: 18pt; margin-bottom: 20px; display: flex; align-items: center;">
-      📸 Additional Notices & Comments
-    </h2>
-    <div style="background: white; border-radius: 8px; padding: 20px;">
-      ${notices.map((notice, index) => `
-        <div style="margin-bottom: ${index < notices.length - 1 ? '20px' : '0'}; padding-bottom: ${index < notices.length - 1 ? '20px' : '0'}; border-bottom: ${index < notices.length - 1 ? '1px solid #e0e0e0' : 'none'};">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-            <div style="font-weight: 600; color: #333; font-size: 11pt;">
-              👤 ${notice.author?.fullName || notice.author?.username || 'User'}
-            </div>
-            <div style="font-size: 9pt; color: #666;">
-              🕐 ${new Date(notice.createdAt).toLocaleString()}
-            </div>
-          </div>
-          
-          ${notice.activityType || notice.activityName ? `
-            <div style="background: #e3f2fd; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; border-left: 3px solid #2196F3;">
-              <div style="font-size: 9pt; color: #1976D2; font-weight: 600;">
-                📌 Activity: ${notice.activityName || getActivityName(notice.activityType!)}
-              </div>
-              <div style="font-size: 8pt; color: #666; margin-top: 2px;">
-                ${notice.activityId ? `Activity ID: ${notice.activityId}` : ''}
-              </div>
-              ${(() => {
-                // Find the activity to show its timestamps
-                const activity = dayLogs.activities?.find(a => a.id === notice.activityId);
-                if (activity) {
-                  return `
-                    <div style="font-size: 8pt; color: #666; margin-top: 4px;">
-                      ⏱️ Activity Time: ${epochToBerlinTimeWithSeconds(activity.start_ts)} → ${activity.end_ts ? epochToBerlinTimeWithSeconds(activity.end_ts) : 'ongoing'}
-                    </div>
-                  `;
-                }
-                return '';
-              })()}
-            </div>
-          ` : `
-            <div style="background: #fff3e0; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; border-left: 3px solid #FF9800;">
-              <div style="font-size: 9pt; color: #F57C00; font-weight: 600;">
-                ⚠️ Created without active activity
-              </div>
-            </div>
-          `}
-          
-          ${(notice.photoUrl || (notice.attachments && notice.attachments.length > 0)) ? `
-            <div style="margin: 15px 0; text-align: center;">
-              <img src="${notice.photoUrl || notice.attachments![0].url}" 
-                   style="max-width: 100%; max-height: 400px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);" 
-                   alt="Notice photo" />
-            </div>
-          ` : ''}
-          
-          ${notice.text ? `
-            <div style="background: #f8f9fa; padding: 12px; border-radius: 6px; border-left: 4px solid #667eea; margin-top: ${(notice.photoUrl || (notice.attachments && notice.attachments.length > 0)) ? '15px' : '0'};">
-              <div style="font-size: 10pt; color: #444; line-height: 1.6;">
-                ${notice.text}
-              </div>
-            </div>
-          ` : ''}
-        </div>
-      `).join('')}
-    </div>
-  </div>
-  ` : ''}
-
   <!-- Footer -->
   <div class="footer">
     <p>This report was automatically generated by TimeTracker Analytics Engine</p>
@@ -2137,7 +2123,7 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
       username: options.username,
     });
     
-    const { dayLogs, getActivityName, username, customSavePath, notices } = options;
+    const { dayLogs, getActivityName, username, customSavePath, notices, reduxNotices } = options;
 
     // Validate input
     if (!dayLogs) {
@@ -2224,7 +2210,8 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
       getActivityName,
       username,
       logisticsKPIs,
-      notices
+      notices,
+      reduxNotices
     );
 
     if (!html || html.trim().length === 0) {

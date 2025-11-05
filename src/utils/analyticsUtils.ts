@@ -94,23 +94,34 @@ export interface TopActivities {
  * Helper to calculate activity duration with auto-start correction
  */
 const calculateActivityDuration = (activity: any): number => {
-  if (!activity.end_ts) {
+  // Priority 1: If we have both start_ts and end_ts, calculate from timestamps
+  if (activity.start_ts && activity.end_ts) {
+    const baseDuration = Math.floor((activity.end_ts - activity.start_ts) / 1000);
+    
+    // Check if this is an auto-start activity (1-3 hours behind current time)
+    const currentTime = Date.now();
+    const timeDiff = currentTime - activity.start_ts;
+    const hoursDiff = timeDiff / (1000 * 60 * 60);
+    const isAutoStart = hoursDiff > 1 && hoursDiff < 3;
+    
+    if (isAutoStart) {
+      return Math.max(0, baseDuration - 7200); // Subtract 2 hours (7200 seconds)
+    }
+    
+    return baseDuration;
+  }
+  
+  // Priority 2: Use duration_seconds if available
+  if (activity.duration_seconds && activity.duration_seconds > 0) {
+    return activity.duration_seconds;
+  }
+  
+  // Priority 3: For ongoing activities without end_ts
+  if (!activity.end_ts && activity.start_ts) {
     return activity.duration_seconds || 0;
   }
-
-  const baseDuration = Math.floor((activity.end_ts - activity.start_ts) / 1000);
   
-  // Check if this is an auto-start activity (1-3 hours behind current time)
-  const currentTime = Date.now();
-  const timeDiff = currentTime - activity.start_ts;
-  const hoursDiff = timeDiff / (1000 * 60 * 60);
-  const isAutoStart = hoursDiff > 1 && hoursDiff < 3;
-  
-  if (isAutoStart) {
-    return Math.max(0, baseDuration - 7200); // Subtract 2 hours (7200 seconds)
-  }
-  
-  return baseDuration;
+  return 0;
 };
 
 /**

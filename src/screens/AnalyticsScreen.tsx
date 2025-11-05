@@ -57,9 +57,33 @@ const isAutoStartActivity = (start_ts: number): boolean => {
  * For regular activities: use duration as-is
  */
 const calculateActivityDuration = (activity: any): number => {
-  // Priority 1: Use backend duration_seconds if available (most accurate)
-  // Backend calculates this correctly accounting for buffer times
-  if (activity.duration_seconds !== undefined && activity.duration_seconds !== null) {
+  // Priority 1: Calculate from timestamps if both start_ts and end_ts exist
+  if (activity.start_ts && activity.end_ts) {
+    const baseDuration = Math.floor((activity.end_ts - activity.start_ts) / 1000);
+    
+    // Check if this is an auto-start activity
+    if (isAutoStartActivity(activity.start_ts)) {
+      // For auto-start activities: subtract 2 hours (7200 seconds) from duration
+      const correctedDuration = baseDuration - 7200;
+      if (__DEV__) {
+        console.log('🔍 Auto-start activity duration correction (from timestamps):', {
+          activity_type: activity.type,
+          start_ts: activity.start_ts,
+          end_ts: activity.end_ts,
+          base_duration_seconds: baseDuration,
+          corrected_duration_seconds: correctedDuration,
+          adjustment: '-2 hours (7200 seconds)'
+        });
+      }
+      return Math.max(0, correctedDuration); // Ensure non-negative duration
+    }
+    
+    // For regular activities: use calculated duration
+    return baseDuration;
+  }
+
+  // Priority 2: Use backend duration_seconds if available and positive
+  if (activity.duration_seconds && activity.duration_seconds > 0) {
     // Still check for auto-start correction if needed
     if (isAutoStartActivity(activity.start_ts)) {
       const correctedDuration = activity.duration_seconds - 7200;
@@ -76,33 +100,8 @@ const calculateActivityDuration = (activity: any): number => {
     return activity.duration_seconds;
   }
 
-  // Priority 2: Calculate from timestamps if no backend duration
-  if (!activity.end_ts) {
-    return 0;
-  }
-
-  // Calculate base duration from timestamps
-  const baseDuration = Math.floor((activity.end_ts - activity.start_ts) / 1000);
-  
-  // Check if this is an auto-start activity
-  if (isAutoStartActivity(activity.start_ts)) {
-    // For auto-start activities: subtract 2 hours (7200 seconds) from duration
-    const correctedDuration = baseDuration - 7200;
-    if (__DEV__) {
-      console.log('🔍 Auto-start activity duration correction (from timestamps):', {
-        activity_type: activity.type,
-        start_ts: activity.start_ts,
-        end_ts: activity.end_ts,
-        base_duration_seconds: baseDuration,
-        corrected_duration_seconds: correctedDuration,
-        adjustment: '-2 hours (7200 seconds)'
-      });
-    }
-    return Math.max(0, correctedDuration); // Ensure non-negative duration
-  } else {
-    // For regular activities: use duration as-is
-    return baseDuration;
-  }
+  // No valid duration available
+  return 0;
 };
 
 const AnalyticsScreen: React.FC = () => {
@@ -293,6 +292,7 @@ const AnalyticsScreen: React.FC = () => {
         getActivityName,
         username: user?.username || 'User',
         notices,
+        reduxNotices, // Pass Redux notices for accurate activity name and click time display
       });
 
       console.log('🚀 [AnalyticsScreen] PDF generation completed. Result:', result);
