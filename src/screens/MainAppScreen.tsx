@@ -38,6 +38,7 @@ import {
   startWorkday as startWorkdayAction,
   endWorkday as endWorkdayAction
 } from "@/store/slices/workdaySlice";
+import { addNoticeInfo } from "@/store/slices/noticesSlice";
 import { devReport } from "@/utils/devReport";
 import { getUploadsService } from "@/services/Uploads";
 import { getSharedTimerService } from "@/services/SharedTimer";
@@ -143,6 +144,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   // Comment overlay state (inline, no navigation)
   const [showCommentOverlay, setShowCommentOverlay] = useState(false);
   const [commentText, setCommentText] = useState('');
+  const [commentClickTimestamp, setCommentClickTimestamp] = useState<number | null>(null);
 
   const getActivityTypeDisplayName = (type: string): string => {
     const typeMap: Record<string, string> = {
@@ -1998,6 +2000,11 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             return;
           }
           
+          // Track when camera icon was clicked
+          const cameraClickTime = Date.now();
+          const cameraClickTimeFormatted = epochToBerlinTimeWithSeconds(cameraClickTime);
+          console.log('📸 [CAMERA CLICK] Camera icon clicked at:', cameraClickTimeFormatted, '(timestamp:', cameraClickTime, ')');
+          
           // Store activities state BEFORE camera opens (to global variable)
           const activitiesSnapshot = { ...activities };
           globalActivitiesBackup = activitiesSnapshot; // Save to GLOBAL NOW
@@ -2093,15 +2100,50 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
                       activityType: adminActivities.find(a => a.name === activeActivity[0])?.type,
                     } : {};
                     
-                    console.log('[NOTICE] Creating photo notice with activity:', activityInfo);
+                    console.log('[NOTICE] Creating photo notice - Current state:', {
+                      activeActivity: activeActivity ? activeActivity[0] : 'none',
+                      activityInfo,
+                      currentActivity,
+                      allActivities: Object.keys(activities).map(k => ({
+                        name: k,
+                        isActive: activities[k]?.isActive,
+                        id: activities[k]?.id
+                      }))
+                    });
                     
-                    await notices.createNotice({
+                    // Store click time AND activity name in clientId
+                    const activeActivityName = activeActivity ? activeActivity[0] : 'idle';
+                    const clientIdData = JSON.stringify({
+                      type: 'camera',
+                      clickTime: cameraClickTime,
+                      activity: activeActivityName
+                    });
+                    
+                    console.log('📸 [NOTICE CREATE] Creating notice with clientId:', {
+                      clientIdData,
+                      parsed: JSON.parse(clientIdData),
+                      activeActivity: activeActivityName,
+                      clickTime: cameraClickTime,
+                      clickTimeFormatted: epochToBerlinTimeWithSeconds(cameraClickTime)
+                    });
+                    
+                    const createdNotice = await notices.createNotice({
                       mediaIds: [uploaded.imageId],
                       visibilityScope: 'org',
                       workdayId: workdayId || undefined,
                       workdayDate: getWorkdayDate(),
+                      clientId: clientIdData, // Store click time + activity name
                       ...activityInfo,
                     });
+                    
+                    // Save to Redux so Analytics can access it
+                    dispatch(addNoticeInfo({
+                      id: createdNotice.id,
+                      type: 'camera',
+                      clickTime: cameraClickTime,
+                      activityName: activeActivityName,
+                      createdAt: createdNotice.createdAt,
+                    }));
                     
                     showToast('Photo notice posted successfully');
                   } else {
@@ -2138,8 +2180,15 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               Alert.alert('Workday Not Started', 'Please start your workday first.');
               return;
             }
+            
+            // Track when comment icon was clicked
+            const commentClickTime = Date.now();
+            const commentClickTimeFormatted = epochToBerlinTimeWithSeconds(commentClickTime);
+            console.log('💬 [COMMENT CLICK] Comment icon clicked at:', commentClickTimeFormatted, '(timestamp:', commentClickTime, ')');
+            
             console.log('[COMMENT] Button pressed, opening overlay');
             setCommentText('');
+            setCommentClickTimestamp(commentClickTime); // Store click time
             setShowCommentOverlay(true);
             console.log('[COMMENT] showCommentOverlay set to true');
           }}
@@ -2196,13 +2245,32 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
                     
                     console.log('[NOTICE] Creating comment notice with activity:', activityInfo);
                     
-                    await notices.createNotice({
+                    // Store click time AND activity name in clientId
+                    const activeActivityName = activeActivity ? activeActivity[0] : 'idle';
+                    const clientIdData = commentClickTimestamp ? JSON.stringify({
+                      type: 'comment',
+                      clickTime: commentClickTimestamp,
+                      activity: activeActivityName
+                    }) : undefined;
+                    
+                    const createdNotice = await notices.createNotice({
                       text: trimmed,
                       visibilityScope: 'org',
                       workdayId: workdayId || undefined,
                       workdayDate: getWorkdayDate(),
+                      clientId: clientIdData, // Store click time + activity name
                       ...activityInfo,
                     });
+                    
+                    // Save to Redux so Analytics can access it
+                    dispatch(addNoticeInfo({
+                      id: createdNotice.id,
+                      type: 'comment',
+                      clickTime: commentClickTimestamp || Date.now(),
+                      activityName: activeActivityName,
+                      createdAt: createdNotice.createdAt,
+                    }));
+                    
                     setCommentText('');
                     Alert.alert('Posted', 'Your comment has been posted.');
                   } catch (err) {

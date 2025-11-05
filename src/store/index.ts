@@ -1,11 +1,13 @@
 import { configureStore } from "@reduxjs/toolkit";
 import authReducer from "./slices/authSlice";
 import workdayReducer from "./slices/workdaySlice";
+import noticesReducer from "./slices/noticesSlice";
 
 export const store = configureStore({
   reducer: {
     auth: authReducer,
     workday: workdayReducer,
+    notices: noticesReducer,
   },
   middleware: (getDefaultMiddleware) =>
     getDefaultMiddleware({

@@ -117,6 +117,7 @@ const AnalyticsScreen: React.FC = () => {
 
   const activityLogsService = useActivityLogsService();
   const { user } = useAppSelector((state) => state.auth);
+  const { recentNotices: reduxNotices } = useAppSelector((state) => state.notices);
   const noticesService = getNoticesService();
 
   useEffect(() => {
@@ -136,11 +137,22 @@ const AnalyticsScreen: React.FC = () => {
       const response = await activityLogsService.getLogsByDate(selectedDate, 'Europe/Berlin');
       setDayLogs(response);
       
-      // Fetch notices for this date
+      // Fetch notices (all notices - backend date filtering might not be working)
       try {
-        const noticesResponse = await noticesService.getNotices({ date: selectedDate });
-        setNotices(noticesResponse.items || []);
-        console.log('📸 [ANALYTICS] Fetched notices for date:', selectedDate, 'count:', noticesResponse.items?.length || 0);
+        const noticesResponse = await noticesService.getNotices();
+        const fetchedNotices = noticesResponse.items || [];
+        
+        // DEBUG: Check if backend returns clientId
+        if (fetchedNotices.length > 0) {
+          console.log('📸 [BACKEND CHECK] First notice from backend:', {
+            id: fetchedNotices[0].id,
+            hasClientId: !!fetchedNotices[0].clientId,
+            clientId: fetchedNotices[0].clientId,
+            createdAt: fetchedNotices[0].createdAt
+          });
+        }
+        
+        setNotices(fetchedNotices);
       } catch (noticesError) {
         console.warn('Failed to fetch notices:', noticesError);
         setNotices([]);
@@ -876,57 +888,67 @@ const AnalyticsScreen: React.FC = () => {
             </Text>
             {(dayLogs.activities ?? []).map(renderActivity)}
             
-            {/* Notices Section */}
-            {notices.length > 0 && (
-              <>
-                <Text style={[styles.sectionTitle, { marginTop: verticalScale(30) }]}>
-                  📸 Photos & Comments
-                </Text>
-                <Text style={styles.sectionSubtitle}>
-                  {notices.length} {notices.length === 1 ? 'notice' : 'notices'} for this day
-                </Text>
-                {notices.map((notice, index) => (
+             {/* Notices Section - Show first 5 only */}
+             {(() => {
+               if (notices.length === 0) return null;
+               
+               // Show only first 5 notices for Analytics (PDF shows all)
+               const displayNotices = notices.slice(0, 5);
+               
+               return (
+                <>
+                  <Text style={[styles.sectionTitle, { marginTop: verticalScale(30) }]}>
+                    📸 Photos & Comments
+                  </Text>
+                  <Text style={styles.sectionSubtitle}>
+                    Showing {displayNotices.length} of {notices.length} {notices.length === 1 ? 'notice' : 'notices'}
+                    {notices.length > 5 && ' (See PDF for all)'}
+                  </Text>
+                  {displayNotices.map((notice, index) => (
                   <View key={notice.id || index} style={styles.noticeCard}>
                     {/* Notice Header */}
                     <View style={styles.noticeHeader}>
                       <Text style={styles.noticeAuthor}>
                         👤 {notice.author?.fullName || notice.author?.username || 'User'}
                       </Text>
-                      <Text style={styles.noticeTime}>
-                        🕐 {new Date(notice.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                      </Text>
+                      {(() => {
+                        // Get EXACT frontend data from Redux (no backend dependency!)
+                        let activityName = 'Idle time';
+                        let iconType = (notice.photoUrl || notice.attachments?.length > 0) ? 'camera' : 'chatbubble-ellipses';
+                        let clickTime = null;
+                        
+                        // Find this notice in Redux by ID
+                        const reduxNotice = reduxNotices.find(n => n.id === notice.id);
+                        
+                        if (reduxNotice) {
+                          // Use EXACT data from frontend (Main screen) - NO conversions!
+                          activityName = reduxNotice.activityName;
+                          iconType = reduxNotice.type === 'camera' ? 'camera' : 'chatbubble-ellipses';
+                          clickTime = epochToBerlinTimeWithSeconds(reduxNotice.clickTime);
+                        } else {
+                          // Fallback for old notices not in Redux
+                          const noticeTimestamp = new Date(notice.createdAt).getTime();
+                          clickTime = epochToBerlinTimeWithSeconds(noticeTimestamp);
+                        }
+                        
+                        
+                        return (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: horizontalScale(6) }}>
+                            <Icon name={iconType} type="ionicon" size={14} color={MEDIUM_GRAY} />
+                            <Text style={styles.noticeActivityName}>
+                              {activityName}
+                            </Text>
+                            {clickTime && (
+                              <Text style={[styles.noticeActivityName, { color: MEDIUM_GRAY, fontWeight: '400', marginLeft: horizontalScale(4) }]}>
+                                • {clickTime}
+                              </Text>
+                            )}
+                          </View>
+                        );
+                      })()}
                     </View>
                     
-                    {/* Activity Association */}
-                    {notice.activityType || notice.activityName ? (
-                      <View style={styles.noticeActivityBadge}>
-                        <Icon name="checkbox-outline" type="ionicon" size={16} color="#2196F3" />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.noticeActivityText}>
-                            During: {notice.activityName || getActivityName(notice.activityType)}
-                          </Text>
-                          {notice.activityId && (() => {
-                            // Find the activity in dayLogs to get its timestamps
-                            const activity = dayLogs?.activities?.find(a => a.id === notice.activityId);
-                            if (activity) {
-                              return (
-                                <Text style={styles.noticeActivityTimestamp}>
-                                  Activity: {epochToBerlinTimeWithSeconds(activity.start_ts)} → {activity.end_ts ? epochToBerlinTimeWithSeconds(activity.end_ts) : 'ongoing'}
-                                </Text>
-                              );
-                            }
-                            return null;
-                          })()}
-                        </View>
-                      </View>
-                    ) : (
-                      <View style={[styles.noticeActivityBadge, { backgroundColor: '#fff3e0', borderColor: '#FF9800' }]}>
-                        <Icon name="alert-circle-outline" type="ionicon" size={16} color="#FF9800" />
-                        <Text style={[styles.noticeActivityText, { color: '#F57C00' }]}>
-                          No active activity
-                        </Text>
-                      </View>
-                    )}
+                    {/* REMOVED: Activity Association badge - info already in header */}
                     
                     {/* Photo */}
                     {(notice.photoUrl || (notice.attachments && notice.attachments.length > 0)) && (
@@ -947,8 +969,9 @@ const AnalyticsScreen: React.FC = () => {
                     )}
                   </View>
                 ))}
-              </>
-            )}
+                </>
+              );
+            })()}
           </View>
         )}
       </ScrollView>
@@ -1430,6 +1453,11 @@ const styles = StyleSheet.create({
   noticeTime: {
     fontSize: moderateScale(12),
     color: MEDIUM_GRAY,
+  },
+  noticeActivityName: {
+    fontSize: moderateScale(12),
+    color: DARK_GRAY,
+    fontWeight: '600',
   },
   noticeActivityBadge: {
     flexDirection: 'row',

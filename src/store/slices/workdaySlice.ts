@@ -144,8 +144,8 @@ const workdaySlice = createSlice({
           if (__DEV__) console.log('🔍 [REDUX] getCurrentWorkday 401 - keeping existing state');
         } else {
           state.error = errorPayload?.message || errorPayload || "Failed to get current workday";
-          state.currentWorkday = null;
-          state.isActive = false;
+        state.currentWorkday = null;
+        state.isActive = false;
         }
       })
       // Start workday
