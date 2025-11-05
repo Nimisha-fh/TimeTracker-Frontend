@@ -571,11 +571,36 @@ const AnalyticsScreen: React.FC = () => {
     
     const totalDuration = formatDuration(recalculatedTotalDuration);
     
-    // Calculate buffer time analysis - try enhanced first, fallback to legacy
+    // Calculate buffer time analysis - prioritize buffer_breakdown from backend
     let bufferAnalysis = null;
-    if (summary && 'buffer_times' in summary && Array.isArray(summary.buffer_times)) {
+    
+    // 🔥 NEW: Check if backend provides buffer_breakdown directly (from /activities/workday/{id}/summary)
+    if (summary && 'buffer_breakdown' in summary && summary.buffer_breakdown) {
+      const breakdown = summary.buffer_breakdown;
+      console.log('✅ [BUFFER] Using backend buffer_breakdown:', breakdown);
+      
+      // Use backend's pre-calculated breakdown
+      bufferAnalysis = {
+        totalBufferSeconds: (breakdown.pre_work_idle || 0) + (breakdown.between_activities || 0) + (breakdown.post_work_idle || 0),
+        preWorkIdleSeconds: breakdown.pre_work_idle || 0,
+        interActivityIdleSeconds: breakdown.between_activities || 0,
+        postWorkIdleSeconds: breakdown.post_work_idle || 0,
+        bufferPercentage: summary.buffer_percentage || 0,
+        activePercentage: summary.work_percentage || 0,
+        gaps: [] // Not needed when using direct breakdown
+      };
+      
+      console.log('📊 [IDLE TIME BREAKDOWN] From backend buffer_breakdown:', {
+        'Pre-work': formatDuration(bufferAnalysis.preWorkIdleSeconds),
+        'Between activities': formatDuration(bufferAnalysis.interActivityIdleSeconds),
+        'Post-work': formatDuration(bufferAnalysis.postWorkIdleSeconds),
+        'Total': formatDuration(bufferAnalysis.totalBufferSeconds),
+      });
+    }
+    // Fallback: Calculate from buffer_times array (old method)
+    else if (summary && 'buffer_times' in summary && Array.isArray(summary.buffer_times)) {
       try {
-        // Debug buffer_times from backend
+        console.log('⚠️ [BUFFER] No buffer_breakdown in response, calculating from buffer_times array');
         console.log('🔍 [BUFFER DEBUG] Backend buffer_times:', {
           buffer_times_count: summary.buffer_times.length,
           buffer_times: summary.buffer_times.map((bt: any) => ({
