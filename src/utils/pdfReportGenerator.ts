@@ -2064,8 +2064,20 @@ const generateReportHTML = (
                 📌 Activity: ${notice.activityName || getActivityName(notice.activityType!)}
               </div>
               <div style="font-size: 8pt; color: #666; margin-top: 2px;">
-                ${notice.activityId ? `ID: ${notice.activityId}` : 'No active activity'}
+                ${notice.activityId ? `Activity ID: ${notice.activityId}` : ''}
               </div>
+              ${(() => {
+                // Find the activity to show its timestamps
+                const activity = dayLogs.activities?.find(a => a.id === notice.activityId);
+                if (activity) {
+                  return `
+                    <div style="font-size: 8pt; color: #666; margin-top: 4px;">
+                      ⏱️ Activity Time: ${epochToBerlinTimeWithSeconds(activity.start_ts)} → ${activity.end_ts ? epochToBerlinTimeWithSeconds(activity.end_ts) : 'ongoing'}
+                    </div>
+                  `;
+                }
+                return '';
+              })()}
             </div>
           ` : `
             <div style="background: #fff3e0; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; border-left: 3px solid #FF9800;">

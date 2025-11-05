@@ -901,9 +901,23 @@ const AnalyticsScreen: React.FC = () => {
                     {notice.activityType || notice.activityName ? (
                       <View style={styles.noticeActivityBadge}>
                         <Icon name="checkbox-outline" type="ionicon" size={16} color="#2196F3" />
-                        <Text style={styles.noticeActivityText}>
-                          During: {notice.activityName || getActivityName(notice.activityType)}
-                        </Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.noticeActivityText}>
+                            During: {notice.activityName || getActivityName(notice.activityType)}
+                          </Text>
+                          {notice.activityId && (() => {
+                            // Find the activity in dayLogs to get its timestamps
+                            const activity = dayLogs?.activities?.find(a => a.id === notice.activityId);
+                            if (activity) {
+                              return (
+                                <Text style={styles.noticeActivityTimestamp}>
+                                  Activity: {epochToBerlinTimeWithSeconds(activity.start_ts)} → {activity.end_ts ? epochToBerlinTimeWithSeconds(activity.end_ts) : 'ongoing'}
+                                </Text>
+                              );
+                            }
+                            return null;
+                          })()}
+                        </View>
                       </View>
                     ) : (
                       <View style={[styles.noticeActivityBadge, { backgroundColor: '#fff3e0', borderColor: '#FF9800' }]}>
@@ -1433,6 +1447,11 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(12),
     color: '#1976D2',
     fontWeight: '600',
+  },
+  noticeActivityTimestamp: {
+    fontSize: moderateScale(10),
+    color: '#666',
+    marginTop: verticalScale(4),
   },
   noticePhotoContainer: {
     marginVertical: verticalScale(10),
