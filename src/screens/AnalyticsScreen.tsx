@@ -113,9 +113,11 @@ const AnalyticsScreen: React.FC = () => {
   const [showActivityModal, setShowActivityModal] = useState(false);
   const [selectedActivity, setSelectedActivity] = useState<any>(null);
   const [isExportingPDF, setIsExportingPDF] = useState(false);
+  const [notices, setNotices] = useState<any[]>([]);
 
   const activityLogsService = useActivityLogsService();
   const { user } = useAppSelector((state) => state.auth);
+  const noticesService = getNoticesService();
 
   useEffect(() => {
     fetchDayLogs();
@@ -133,6 +135,16 @@ const AnalyticsScreen: React.FC = () => {
       setIsLoading(true);
       const response = await activityLogsService.getLogsByDate(selectedDate, 'Europe/Berlin');
       setDayLogs(response);
+      
+      // Fetch notices for this date
+      try {
+        const noticesResponse = await noticesService.getNotices({ date: selectedDate });
+        setNotices(noticesResponse.items || []);
+        console.log('📸 [ANALYTICS] Fetched notices for date:', selectedDate, 'count:', noticesResponse.items?.length || 0);
+      } catch (noticesError) {
+        console.warn('Failed to fetch notices:', noticesError);
+        setNotices([]);
+      }
     } catch (error: any) {
       console.error("Error getting day logs:", error);
       
@@ -863,6 +875,66 @@ const AnalyticsScreen: React.FC = () => {
               Tap on any activity to view details
             </Text>
             {(dayLogs.activities ?? []).map(renderActivity)}
+            
+            {/* Notices Section */}
+            {notices.length > 0 && (
+              <>
+                <Text style={[styles.sectionTitle, { marginTop: verticalScale(30) }]}>
+                  📸 Photos & Comments
+                </Text>
+                <Text style={styles.sectionSubtitle}>
+                  {notices.length} {notices.length === 1 ? 'notice' : 'notices'} for this day
+                </Text>
+                {notices.map((notice, index) => (
+                  <View key={notice.id || index} style={styles.noticeCard}>
+                    {/* Notice Header */}
+                    <View style={styles.noticeHeader}>
+                      <Text style={styles.noticeAuthor}>
+                        👤 {notice.author?.fullName || notice.author?.username || 'User'}
+                      </Text>
+                      <Text style={styles.noticeTime}>
+                        🕐 {new Date(notice.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                      </Text>
+                    </View>
+                    
+                    {/* Activity Association */}
+                    {notice.activityType || notice.activityName ? (
+                      <View style={styles.noticeActivityBadge}>
+                        <Icon name="checkbox-outline" type="ionicon" size={16} color="#2196F3" />
+                        <Text style={styles.noticeActivityText}>
+                          During: {notice.activityName || getActivityName(notice.activityType)}
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={[styles.noticeActivityBadge, { backgroundColor: '#fff3e0', borderColor: '#FF9800' }]}>
+                        <Icon name="alert-circle-outline" type="ionicon" size={16} color="#FF9800" />
+                        <Text style={[styles.noticeActivityText, { color: '#F57C00' }]}>
+                          No active activity
+                        </Text>
+                      </View>
+                    )}
+                    
+                    {/* Photo */}
+                    {(notice.photoUrl || (notice.attachments && notice.attachments.length > 0)) && (
+                      <View style={styles.noticePhotoContainer}>
+                        <Image 
+                          source={{ uri: notice.photoUrl || notice.attachments[0].url }} 
+                          style={styles.noticePhoto}
+                          resizeMode="cover"
+                        />
+                      </View>
+                    )}
+                    
+                    {/* Comment Text */}
+                    {notice.text && (
+                      <View style={styles.noticeTextContainer}>
+                        <Text style={styles.noticeText}>{notice.text}</Text>
+                      </View>
+                    )}
+                  </View>
+                ))}
+              </>
+            )}
           </View>
         )}
       </ScrollView>
@@ -1317,6 +1389,73 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(10),
     color: WHITE,
     fontWeight: "600",
+  },
+  // Notices Styles
+  noticeCard: {
+    backgroundColor: WHITE,
+    borderRadius: moderateScale(12),
+    padding: moderateScale(16),
+    marginBottom: verticalScale(12),
+    shadowColor: BLACK,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  noticeHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: verticalScale(10),
+  },
+  noticeAuthor: {
+    fontSize: moderateScale(14),
+    fontWeight: '600',
+    color: DARK_GRAY,
+  },
+  noticeTime: {
+    fontSize: moderateScale(12),
+    color: MEDIUM_GRAY,
+  },
+  noticeActivityBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#e3f2fd',
+    borderColor: '#2196F3',
+    borderWidth: 1,
+    borderRadius: moderateScale(6),
+    paddingVertical: verticalScale(6),
+    paddingHorizontal: horizontalScale(10),
+    marginBottom: verticalScale(10),
+    gap: horizontalScale(6),
+  },
+  noticeActivityText: {
+    fontSize: moderateScale(12),
+    color: '#1976D2',
+    fontWeight: '600',
+  },
+  noticePhotoContainer: {
+    marginVertical: verticalScale(10),
+    borderRadius: moderateScale(8),
+    overflow: 'hidden',
+  },
+  noticePhoto: {
+    width: '100%',
+    height: verticalScale(200),
+    borderRadius: moderateScale(8),
+  },
+  noticeTextContainer: {
+    backgroundColor: '#f8f9fa',
+    padding: moderateScale(12),
+    borderRadius: moderateScale(6),
+    borderLeftWidth: 3,
+    borderLeftColor: '#667eea',
+    marginTop: verticalScale(10),
+  },
+  noticeText: {
+    fontSize: moderateScale(14),
+    color: '#444',
+    lineHeight: moderateScale(20),
   },
   // Modal Styles
   modalContainer: {
