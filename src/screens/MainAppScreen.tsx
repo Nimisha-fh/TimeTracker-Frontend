@@ -44,6 +44,9 @@ import { getSharedTimerService } from "@/services/SharedTimer";
 import { getNoticesService } from "@/services/notices";
 import ActivityRequirementsModal from "@/components/ActivityRequirementsModal";
 
+// Global backup storage (survives component unmount/remount)
+let globalActivitiesBackup: Record<string, ActivityState> = {};
+
 interface MainAppScreenProps {
   navigation: any;
 }
@@ -117,6 +120,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const [isLoadingAdminActivities, setIsLoadingAdminActivities] = useState(true);
   const [activities, setActivities] = useState<Record<string, ActivityState>>({});
   const [activityTimerKey, setActivityTimerKey] = useState(0); // Force timer component remount
+  const [forceRenderKey, setForceRenderKey] = useState(0); // Force entire UI refresh without affecting timers
 
 
   const [pendingSelection, setPendingSelection] = useState<string | null>(null);
@@ -154,9 +158,17 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
 
   const workdayTimerRef = useRef<NodeJS.Timeout | null>(null);
   const activityTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const activitiesLoadedRef = useRef<boolean>(false);
 
   // Load admin activities
   const loadAdminActivities = async () => {
+    // Skip if already loaded (prevents re-initialization during camera/focus changes)
+    if (activitiesLoadedRef.current && Object.keys(activities).length > 0) {
+      if (__DEV__) {
+        console.log('🔍 [DEV] Skipping loadAdminActivities - already loaded and state exists');
+      }
+      return;
+    }
     try {
       const adminService = getAdminService();
       const response = await adminService.getAvailableActivities();
@@ -164,28 +176,48 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       if (response.success && response.data && response.data.activities) {
         setAdminActivities(response.data.activities);
         
-        // Initialize activities state with ONLY admin activities
-        const initialActivities: Record<string, ActivityState> = {};
-        response.data.activities.forEach(activity => {
-          initialActivities[activity.name] = {
-            id: null,
-            isActive: false,
-            time: activities[activity.name]?.time || 0, // Preserve existing timer
-            startTime: null,
-            isSelected: false,
-            requiresReason: activity.requires_reason,
-            requiresImage: activity.requires_photo,
-            imageUri: null,
-          };
+        // DON'T reset activities if API returns empty (can happen during focus changes)
+        if (response.data.activities.length === 0 && Object.keys(activities).length > 0) {
+          if (__DEV__) {
+            console.log('🔍 [DEV] Skipping activities reset - API returned empty but we have existing activities');
+          }
+          return;
+        }
+        
+        // Initialize activities state PRESERVING existing runtime state
+        setActivities(prev => {
+          // If prev is empty but we have a backup (component remounted), use backup
+          const sourceState = Object.keys(prev).length > 0 ? prev : globalActivitiesBackup;
+          
+          const initialActivities: Record<string, ActivityState> = {};
+          response.data.activities.forEach(activity => {
+            const existing = sourceState[activity.name]; // Use current or backup state
+            initialActivities[activity.name] = {
+              id: existing?.id || null,
+              isActive: existing?.isActive || false, // Preserve isActive state
+              time: existing?.time || 0, // Preserve existing timer
+              startTime: existing?.startTime || null, // Preserve start time
+              isSelected: existing?.isSelected || false, // Preserve selection
+              requiresReason: activity.requires_reason,
+              requiresImage: activity.requires_photo,
+              imageUri: existing?.imageUri || null,
+            };
+          });
+          
+          if (__DEV__) {
+            console.log(`🔍 [DEV] Loaded ${response.data.activities.length} admin activities:`, response.data.activities);
+            const prevActive = Object.keys(prev).filter(k => prev[k]?.isActive);
+            const backupActive = Object.keys(globalActivitiesBackup).filter(k => globalActivitiesBackup[k]?.isActive);
+            console.log(`🔍 [DEV] Preserving state - prev active: [${prevActive}], GLOBAL backup active: [${backupActive}]`);
+            console.log(`🔍 [DEV] Initialized activities state:`, initialActivities);
+          }
+          
+          activitiesLoadedRef.current = true; // Mark as loaded
+          return initialActivities;
         });
         
-        setActivities(initialActivities);
-        
+        // Check specifically for call activity
         if (__DEV__) {
-          console.log(`🔍 [DEV] Loaded ${response.data.activities.length} admin activities:`, response.data.activities);
-          console.log(`🔍 [DEV] Initialized activities state:`, initialActivities);
-          
-          // Check specifically for call activity
           const callActivity = response.data.activities.find(a => a.name === "call");
           if (callActivity) {
             console.log(`🔍 [DEV] Call activity found:`, callActivity);
@@ -629,6 +661,19 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
     }
   }, [workdayStartTime]);
+
+  // Backup activities state whenever it changes (survives component unmount)
+  useEffect(() => {
+    if (Object.keys(activities).length > 0) {
+      globalActivitiesBackup = activities; // Save to global variable
+      if (__DEV__) {
+        const activeOnes = Object.keys(activities).filter(k => activities[k]?.isActive);
+        if (activeOnes.length > 0) {
+          console.log('💾 [BACKUP] Saved activities state to GLOBAL:', activeOnes.map(k => `${k}(active, ${activities[k].time}s)`));
+        }
+      }
+    }
+  }, [activities]);
 
   useEffect(() => {
     if (activityTimerRef.current) {
@@ -1898,7 +1943,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
                 const icon = icons[index % icons.length];
                 
                 return (
-                  <View key={`activity-${activityName}-${index}`}>
+                  <View key={`activity-${activityName}-${index}-${forceRenderKey}`}>
                     {renderActivityButton(activityName, icon, color)}
                   </View>
                 );
@@ -1941,7 +1986,17 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             return;
           }
           
-          console.log('[CAMERA] Opening camera');
+          // Store activities state BEFORE camera opens (to global variable)
+          const activitiesSnapshot = { ...activities };
+          globalActivitiesBackup = activitiesSnapshot; // Save to GLOBAL NOW
+          console.log('[CAMERA] Activities state BEFORE camera:', JSON.stringify(
+            Object.keys(activitiesSnapshot).map(key => ({
+              name: key,
+              isActive: activitiesSnapshot[key]?.isActive,
+              time: activitiesSnapshot[key]?.time
+            }))
+          ));
+          console.log('💾 [BACKUP] Explicitly saved to GLOBAL backup before camera');
           
           try {
             const { status } = await ImagePicker.requestCameraPermissionsAsync();
@@ -1958,10 +2013,39 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               exif: false,
             });
 
-            // After camera closes, just increment the timer key to force timer re-render
-            // DON'T touch activities state to avoid disrupting timers
-            console.log('[CAMERA] Camera closed, refreshing timer display');
+            // Check activities state AFTER camera closes
+            console.log('[CAMERA] Camera closed');
+            console.log('[CAMERA] Activities state AFTER camera:', JSON.stringify(
+              Object.keys(activities).map(key => ({
+                name: key,
+                isActive: activities[key]?.isActive,
+                time: activities[key]?.time
+              }))
+            ));
+            
+            // Restore activities state if it was lost
+            setActivities(prevActivities => {
+              const needsRestore = Object.keys(activitiesSnapshot).some(key => 
+                activitiesSnapshot[key]?.isActive && !prevActivities[key]?.isActive
+              );
+              
+              if (needsRestore) {
+                console.log('[CAMERA] ⚠️ State was lost! Restoring activities...');
+                return activitiesSnapshot;
+              } else {
+                console.log('[CAMERA] ✅ State preserved, forcing render update');
+                // State is fine, just force a render by creating new object references
+                const refreshed = {};
+                Object.keys(prevActivities).forEach(key => {
+                  refreshed[key] = { ...prevActivities[key] };
+                });
+                return refreshed;
+              }
+            });
+            
+            // Force UI refresh
             setActivityTimerKey(prev => prev + 1);
+            setForceRenderKey(prev => prev + 1);
 
             if (!result.canceled && result.assets && result.assets.length > 0) {
               const asset = result.assets[0];
