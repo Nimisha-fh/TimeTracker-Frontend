@@ -2523,8 +2523,8 @@ const styles = StyleSheet.create({
   },
   notifyCameraButton: {
     position: 'absolute',
-    right: horizontalScale(20),
-    bottom: verticalScale(70),
+    right: horizontalScale(10), // Aligned with comment button
+    bottom: verticalScale(70), // Below comment button
     backgroundColor: PRIMARY_ORANGE,
     width: moderateScale(56),
     height: moderateScale(56),
