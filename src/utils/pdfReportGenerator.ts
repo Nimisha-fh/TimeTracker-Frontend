@@ -1613,7 +1613,7 @@ const generateReportHTML = (
     <div class="section-subtitle">Mathematical insights into activity patterns</div>
     
     <!-- Always show content - no conditional rendering -->
-    <div style="margin: 20px 0;">`  : ''}
+    <div style="margin: 20px 0;">
       ${statisticalAnalysis && statisticalAnalysis.totalActivities > 0 ? `
         <table class="stats-table">
           <tr>
