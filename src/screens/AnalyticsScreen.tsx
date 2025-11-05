@@ -922,15 +922,37 @@ const AnalyticsScreen: React.FC = () => {
                         // Find this notice in Redux by ID
                         const reduxNotice = reduxNotices.find(n => n.id === notice.id);
                         
+                        if (index === 0) {
+                          console.log('📸 [REDUX CHECK] Notice display:', {
+                            noticeId: notice.id,
+                            reduxNoticesCount: reduxNotices.length,
+                            foundInRedux: !!reduxNotice,
+                            reduxNotice: reduxNotice,
+                            allReduxIds: reduxNotices.map(n => n.id)
+                          });
+                        }
+                        
                         if (reduxNotice) {
                           // Use EXACT data from frontend (Main screen) - NO conversions!
                           activityName = reduxNotice.activityName;
                           iconType = reduxNotice.type === 'camera' ? 'camera' : 'chatbubble-ellipses';
                           clickTime = epochToBerlinTimeWithSeconds(reduxNotice.clickTime);
+                          
+                          if (index === 0) {
+                            console.log('📸 [REDUX DISPLAY] Using Redux data:', {
+                              activityName,
+                              clickTime,
+                              iconType
+                            });
+                          }
                         } else {
                           // Fallback for old notices not in Redux
                           const noticeTimestamp = new Date(notice.createdAt).getTime();
                           clickTime = epochToBerlinTimeWithSeconds(noticeTimestamp);
+                          
+                          if (index === 0) {
+                            console.log('📸 [FALLBACK] Notice not in Redux, using createdAt');
+                          }
                         }
                         
                         
