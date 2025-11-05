@@ -116,6 +116,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
   const [adminActivities, setAdminActivities] = useState<AdminActivity[]>([]);
   const [isLoadingAdminActivities, setIsLoadingAdminActivities] = useState(true);
   const [activities, setActivities] = useState<Record<string, ActivityState>>({});
+  const [activityTimerKey, setActivityTimerKey] = useState(0); // Force timer component remount
 
 
   const [pendingSelection, setPendingSelection] = useState<string | null>(null);
@@ -1797,7 +1798,9 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           </View>
         )}
         {activityState.time > 0 && (
-          <Text style={styles.activityTimer}>{formatTime(activityState.time || 0)}</Text>
+          <Text key={`timer-${activity}-${activityTimerKey}`} style={styles.activityTimer}>
+            {formatTime(activityState.time || 0)}
+          </Text>
         )}
       </TouchableOpacity>
     );
@@ -1937,6 +1940,14 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             Alert.alert('Workday Not Started', 'Please start your workday first.');
             return;
           }
+          
+          // Store current activity state before camera opens
+          const activeActivitiesBefore = Object.entries(activities)
+            .filter(([_, activity]) => activity?.isActive)
+            .map(([name, activity]) => ({ name, startTime: activity.startTime, time: activity.time }));
+          
+          console.log('[CAMERA] Active activities before camera:', activeActivitiesBefore);
+          
           try {
             const { status } = await ImagePicker.requestCameraPermissionsAsync();
             if (status !== 'granted') {
@@ -1952,6 +1963,19 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               exif: false,
             });
 
+            // IMMEDIATELY force re-render after camera closes (before processing result)
+            console.log('[CAMERA] Camera closed, forcing UI refresh');
+            
+            // Force multiple state updates to trigger re-render
+            setActivities(prev => ({ ...prev }));
+            setActivityTimerKey(prev => prev + 1); // Force timer component remount
+            
+            // Small delay to let UI stabilize
+            await new Promise(resolve => setTimeout(resolve, 100));
+            
+            // Another forced update after delay
+            setActivities(prev => ({ ...prev }));
+
             if (!result.canceled && result.assets && result.assets.length > 0) {
               const asset = result.assets[0];
               const uri = asset.uri;
@@ -1962,27 +1986,47 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
                 fileSize: asset.fileSize,
                 type: asset.type 
               });
-              const uploaded = await uploadPhotoForNotice(uri, asset);
-              if (uploaded && uploaded.imageId) {
+              
+              // Upload and create notice in background (non-blocking)
+              (async () => {
                 try {
-                  const notices = getNoticesService();
-                  await notices.createNotice({
-                    mediaIds: [uploaded.imageId],
-                    visibilityScope: 'org',
-                    workdayId: workdayId || undefined,
-                    workdayDate: getWorkdayDate(),
-                  });
-                  Alert.alert('Posted', 'Your photo notice has been posted.');
+                  const uploaded = await uploadPhotoForNotice(uri, asset);
+                  
+                  // Force UI refresh after upload
+                  setActivities(prev => ({ ...prev }));
+                  
+                  if (uploaded && uploaded.imageId) {
+                    const notices = getNoticesService();
+                    await notices.createNotice({
+                      mediaIds: [uploaded.imageId],
+                      visibilityScope: 'org',
+                      workdayId: workdayId || undefined,
+                      workdayDate: getWorkdayDate(),
+                    });
+                    
+                    // Final UI refresh after notice creation
+                    setActivities(prev => ({ ...prev }));
+                    
+                    showToast('Photo notice posted successfully');
+                  } else {
+                    showToast('Failed to upload photo. Please try again.');
+                  }
                 } catch (err) {
-                  Alert.alert('Error', 'Failed to post notice. Please try again.');
+                  showToast('Failed to post notice. Please try again.');
+                  // Ensure timer is visible even on error
+                  setActivities(prev => ({ ...prev }));
                 }
-              } else {
-                Alert.alert('Error', 'Failed to upload photo. Please try again.');
-              }
+              })();
+            } else {
+              // User cancelled, ensure timer is visible
+              console.log('[CAMERA] User cancelled, restoring UI');
+              setActivities(prev => ({ ...prev }));
             }
           } catch (e) {
             console.error('Notify camera error', e);
-            Alert.alert('Error', 'Failed to capture photo. Please try again.');
+            showToast('Failed to capture photo. Please try again.');
+            // Ensure timer is visible even on error
+            setActivities(prev => ({ ...prev }));
           }
         }}
       >

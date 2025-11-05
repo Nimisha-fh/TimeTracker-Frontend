@@ -603,6 +603,12 @@ const AnalyticsScreen: React.FC = () => {
             interActivityIdleSeconds: bufferAnalysis.interActivityIdleSeconds,
             preWorkIdleSeconds: bufferAnalysis.preWorkIdleSeconds,
           });
+          console.log('📊 [IDLE TIME BREAKDOWN]:', {
+            'Pre-work': formatDuration(bufferAnalysis.preWorkIdleSeconds || 0),
+            'Between activities': formatDuration(bufferAnalysis.interActivityIdleSeconds || 0),
+            'Post-work': formatDuration(bufferAnalysis.postWorkIdleSeconds || 0),
+            'Total': formatDuration(bufferAnalysis.totalBufferSeconds),
+          });
         }
       } catch (error) {
         console.warn('Enhanced buffer analysis failed, using legacy:', error);
@@ -709,33 +715,27 @@ const AnalyticsScreen: React.FC = () => {
           </View>
         )}
         
-        {/* Buffer Time Breakdown */}
+        {/* Buffer Time Breakdown - Always show all 3 categories */}
         {bufferAnalysis && actualBufferSeconds > 0 && (
           <View style={styles.bufferBreakdown}>
-            {bufferAnalysis.preWorkIdleSeconds > 0 && (
-              <View style={styles.bufferBreakdownRow}>
-                <Text style={styles.bufferBreakdownLabel}>• Pre-work:</Text>
-                <Text style={styles.bufferBreakdownValue}>
-                  {formatDuration(bufferAnalysis.preWorkIdleSeconds)}
-                </Text>
-              </View>
-            )}
-            {bufferAnalysis.interActivityIdleSeconds > 0 && (
-              <View style={styles.bufferBreakdownRow}>
-                <Text style={styles.bufferBreakdownLabel}>• Between activities:</Text>
-                <Text style={styles.bufferBreakdownValue}>
-                  {formatDuration(bufferAnalysis.interActivityIdleSeconds)}
-                </Text>
-              </View>
-            )}
-            {bufferAnalysis.postWorkIdleSeconds > 0 && (
-              <View style={styles.bufferBreakdownRow}>
-                <Text style={styles.bufferBreakdownLabel}>• Post-work:</Text>
-                <Text style={styles.bufferBreakdownValue}>
-                  {formatDuration(bufferAnalysis.postWorkIdleSeconds)}
-                </Text>
-              </View>
-            )}
+            <View style={styles.bufferBreakdownRow}>
+              <Text style={styles.bufferBreakdownLabel}>• Pre-work idle:</Text>
+              <Text style={styles.bufferBreakdownValue}>
+                {formatDuration(bufferAnalysis.preWorkIdleSeconds || 0)}
+              </Text>
+            </View>
+            <View style={styles.bufferBreakdownRow}>
+              <Text style={styles.bufferBreakdownLabel}>• Between activities:</Text>
+              <Text style={styles.bufferBreakdownValue}>
+                {formatDuration(bufferAnalysis.interActivityIdleSeconds || 0)}
+              </Text>
+            </View>
+            <View style={styles.bufferBreakdownRow}>
+              <Text style={styles.bufferBreakdownLabel}>• Post-work idle:</Text>
+              <Text style={styles.bufferBreakdownValue}>
+                {formatDuration(bufferAnalysis.postWorkIdleSeconds || 0)}
+              </Text>
+            </View>
           </View>
         )}
         
