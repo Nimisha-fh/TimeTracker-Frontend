@@ -1941,12 +1941,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
             return;
           }
           
-          // Store current activity state before camera opens
-          const activeActivitiesBefore = Object.entries(activities)
-            .filter(([_, activity]) => activity?.isActive)
-            .map(([name, activity]) => ({ name, startTime: activity.startTime, time: activity.time }));
-          
-          console.log('[CAMERA] Active activities before camera:', activeActivitiesBefore);
+          console.log('[CAMERA] Opening camera');
           
           try {
             const { status } = await ImagePicker.requestCameraPermissionsAsync();
@@ -1963,18 +1958,10 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               exif: false,
             });
 
-            // IMMEDIATELY force re-render after camera closes (before processing result)
-            console.log('[CAMERA] Camera closed, forcing UI refresh');
-            
-            // Force multiple state updates to trigger re-render
-            setActivities(prev => ({ ...prev }));
-            setActivityTimerKey(prev => prev + 1); // Force timer component remount
-            
-            // Small delay to let UI stabilize
-            await new Promise(resolve => setTimeout(resolve, 100));
-            
-            // Another forced update after delay
-            setActivities(prev => ({ ...prev }));
+            // After camera closes, just increment the timer key to force timer re-render
+            // DON'T touch activities state to avoid disrupting timers
+            console.log('[CAMERA] Camera closed, refreshing timer display');
+            setActivityTimerKey(prev => prev + 1);
 
             if (!result.canceled && result.assets && result.assets.length > 0) {
               const asset = result.assets[0];
@@ -1992,9 +1979,6 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
                 try {
                   const uploaded = await uploadPhotoForNotice(uri, asset);
                   
-                  // Force UI refresh after upload
-                  setActivities(prev => ({ ...prev }));
-                  
                   if (uploaded && uploaded.imageId) {
                     const notices = getNoticesService();
                     await notices.createNotice({
@@ -2004,29 +1988,21 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
                       workdayDate: getWorkdayDate(),
                     });
                     
-                    // Final UI refresh after notice creation
-                    setActivities(prev => ({ ...prev }));
-                    
                     showToast('Photo notice posted successfully');
                   } else {
                     showToast('Failed to upload photo. Please try again.');
                   }
                 } catch (err) {
+                  console.error('[CAMERA] Upload error:', err);
                   showToast('Failed to post notice. Please try again.');
-                  // Ensure timer is visible even on error
-                  setActivities(prev => ({ ...prev }));
                 }
               })();
             } else {
-              // User cancelled, ensure timer is visible
-              console.log('[CAMERA] User cancelled, restoring UI');
-              setActivities(prev => ({ ...prev }));
+              console.log('[CAMERA] User cancelled');
             }
           } catch (e) {
             console.error('Notify camera error', e);
             showToast('Failed to capture photo. Please try again.');
-            // Ensure timer is visible even on error
-            setActivities(prev => ({ ...prev }));
           }
         }}
       >

@@ -574,6 +574,14 @@ const AnalyticsScreen: React.FC = () => {
     // Calculate buffer time analysis - prioritize buffer_breakdown from backend
     let bufferAnalysis = null;
     
+    // Log what we received from backend
+    console.log('🔍 [BUFFER DEBUG] Summary received:', {
+      has_buffer_breakdown: 'buffer_breakdown' in (summary || {}),
+      has_buffer_times: 'buffer_times' in (summary || {}),
+      buffer_breakdown: summary?.buffer_breakdown,
+      buffer_times_count: summary?.buffer_times?.length || 0,
+    });
+    
     // 🔥 NEW: Check if backend provides buffer_breakdown directly (from /activities/workday/{id}/summary)
     if (summary && 'buffer_breakdown' in summary && summary.buffer_breakdown) {
       const breakdown = summary.buffer_breakdown;
@@ -598,7 +606,7 @@ const AnalyticsScreen: React.FC = () => {
       });
     }
     // Fallback: Calculate from buffer_times array (old method)
-    else if (summary && 'buffer_times' in summary && Array.isArray(summary.buffer_times)) {
+    else if (summary && 'buffer_times' in summary && Array.isArray(summary.buffer_times) && summary.buffer_times.length > 0) {
       try {
         console.log('⚠️ [BUFFER] No buffer_breakdown in response, calculating from buffer_times array');
         console.log('🔍 [BUFFER DEBUG] Backend buffer_times:', {
@@ -634,14 +642,25 @@ const AnalyticsScreen: React.FC = () => {
             'Post-work': formatDuration(bufferAnalysis.postWorkIdleSeconds || 0),
             'Total': formatDuration(bufferAnalysis.totalBufferSeconds),
           });
+        } else {
+          console.warn('❌ [BUFFER] calculateEnhancedBufferTime returned null!');
         }
       } catch (error) {
-        console.warn('Enhanced buffer analysis failed, using legacy:', error);
+        console.warn('❌ [BUFFER] Enhanced buffer analysis failed, using legacy:', error);
         bufferAnalysis = calculateBufferTime(dayLogs, getActivityName);
       }
     } else {
-      console.log('🔍 [BUFFER DEBUG] No buffer_times in summary, using legacy calculation');
+      console.log('⚠️ [BUFFER] No buffer_times in summary or empty array, using legacy calculation');
       bufferAnalysis = calculateBufferTime(dayLogs, getActivityName);
+      
+      if (bufferAnalysis) {
+        console.log('📊 [IDLE TIME BREAKDOWN] From legacy calculation:', {
+          'Pre-work': formatDuration(bufferAnalysis.preWorkIdleSeconds || 0),
+          'Between activities': formatDuration(bufferAnalysis.interActivityIdleSeconds || 0),
+          'Post-work': formatDuration(bufferAnalysis.postWorkIdleSeconds || 0),
+          'Total': formatDuration(bufferAnalysis.totalBufferSeconds),
+        });
+      }
     }
     
     // Calculate workday total duration (this is the TRUE total)

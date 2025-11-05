@@ -271,15 +271,17 @@ export const calculateBufferTime = (
   const firstActivity = sortedActivities[0];
   if (firstActivity.start_ts > workdayStartTs) {
     const gapDuration = Math.floor((firstActivity.start_ts - workdayStartTs) / 1000);
-    if (gapDuration > 60) { // Only show gaps > 1 minute
+    if (gapDuration > 0) { // Count all gaps, even small ones
       preWorkIdleSeconds = gapDuration;
-      gaps.push({
-        startTime: workdayStartTs,
-        endTime: firstActivity.start_ts,
-        durationSeconds: gapDuration,
-        afterActivity: 'Workday Start',
-        beforeActivity: firstActivity.name || getActivityName(firstActivity.type),
-      });
+      if (gapDuration > 60) { // Only add to gaps list if > 1 minute (for UI display)
+        gaps.push({
+          startTime: workdayStartTs,
+          endTime: firstActivity.start_ts,
+          durationSeconds: gapDuration,
+          afterActivity: 'Workday Start',
+          beforeActivity: firstActivity.name || getActivityName(firstActivity.type),
+        });
+      }
     }
   }
 
@@ -290,15 +292,17 @@ export const calculateBufferTime = (
 
     if (currentActivity.end_ts && nextActivity.start_ts > currentActivity.end_ts) {
       const gapDuration = Math.floor((nextActivity.start_ts - currentActivity.end_ts) / 1000);
-      if (gapDuration > 60) {
+      if (gapDuration > 0) { // Count all gaps, even small ones
         interActivityIdleSeconds += gapDuration;
-        gaps.push({
-          startTime: currentActivity.end_ts,
-          endTime: nextActivity.start_ts,
-          durationSeconds: gapDuration,
-          afterActivity: currentActivity.name || getActivityName(currentActivity.type),
-          beforeActivity: nextActivity.name || getActivityName(nextActivity.type),
-        });
+        if (gapDuration > 60) { // Only add to gaps list if > 1 minute (for UI display)
+          gaps.push({
+            startTime: currentActivity.end_ts,
+            endTime: nextActivity.start_ts,
+            durationSeconds: gapDuration,
+            afterActivity: currentActivity.name || getActivityName(currentActivity.type),
+            beforeActivity: nextActivity.name || getActivityName(nextActivity.type),
+          });
+        }
       }
     }
   }
@@ -314,7 +318,7 @@ export const calculateBufferTime = (
     // This is a workaround until backend fixes the auto-linking issue
     const calculatedBuffer = totalBufferSeconds - preWorkIdleSeconds - interActivityIdleSeconds;
     
-    if (calculatedBuffer > 60) {
+    if (calculatedBuffer > 0) { // Count all buffer time, even small amounts
       // Estimate end-of-day buffer (remaining buffer after accounting for other buffers)
       // We can't know the exact timestamp, but we can show the buffer time
       postWorkIdleSeconds = Math.max(0, calculatedBuffer);
@@ -325,28 +329,32 @@ export const calculateBufferTime = (
           'This is approximate until backend fixes auto-linking.');
       }
       
-      // Add a gap entry showing estimated buffer (using workday end - estimated duration)
-      const estimatedLastActivityEnd = workdayEndTs - (postWorkIdleSeconds * 1000);
-      gaps.push({
-        startTime: estimatedLastActivityEnd,
-        endTime: workdayEndTs,
-        durationSeconds: postWorkIdleSeconds,
-        afterActivity: `${lastActivity.name || getActivityName(lastActivity.type)} (estimated)`,
-        beforeActivity: 'Workday End',
-      });
+      // Only add to gaps list if > 1 minute (for UI display)
+      if (calculatedBuffer > 60) {
+        const estimatedLastActivityEnd = workdayEndTs - (postWorkIdleSeconds * 1000);
+        gaps.push({
+          startTime: estimatedLastActivityEnd,
+          endTime: workdayEndTs,
+          durationSeconds: postWorkIdleSeconds,
+          afterActivity: `${lastActivity.name || getActivityName(lastActivity.type)} (estimated)`,
+          beforeActivity: 'Workday End',
+        });
+      }
     }
   } else if (lastActivity.end_ts && workdayEndTs > lastActivity.end_ts) {
     // Normal case: backend didn't auto-link, use actual timestamps
     const gapDuration = Math.floor((workdayEndTs - lastActivity.end_ts) / 1000);
-    if (gapDuration > 60) {
+    if (gapDuration > 0) { // Count all gaps, even small ones
       postWorkIdleSeconds = gapDuration;
-      gaps.push({
-        startTime: lastActivity.end_ts,
-        endTime: workdayEndTs,
-        durationSeconds: gapDuration,
-        afterActivity: lastActivity.name || getActivityName(lastActivity.type),
-        beforeActivity: 'Workday End',
-      });
+      if (gapDuration > 60) { // Only add to gaps list if > 1 minute (for UI display)
+        gaps.push({
+          startTime: lastActivity.end_ts,
+          endTime: workdayEndTs,
+          durationSeconds: gapDuration,
+          afterActivity: lastActivity.name || getActivityName(lastActivity.type),
+          beforeActivity: 'Workday End',
+        });
+      }
     }
   }
 
