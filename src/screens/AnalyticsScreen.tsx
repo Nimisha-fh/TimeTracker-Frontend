@@ -134,29 +134,31 @@ const AnalyticsScreen: React.FC = () => {
   const fetchDayLogs = async () => {
     try {
       setIsLoading(true);
-      const response = await activityLogsService.getLogsByDate(selectedDate, 'Europe/Berlin');
+      
+      // Fetch activity logs and notices in PARALLEL for faster loading
+      const [response, noticesResponse] = await Promise.all([
+        activityLogsService.getLogsByDate(selectedDate, 'Europe/Berlin'),
+        noticesService.getNotices().catch(err => {
+          console.warn('Failed to fetch notices:', err);
+          return { items: [] };
+        })
+      ]);
+      
       setDayLogs(response);
       
-      // Fetch notices (all notices - backend date filtering might not be working)
-      try {
-        const noticesResponse = await noticesService.getNotices();
-        const fetchedNotices = noticesResponse.items || [];
-        
-        // DEBUG: Check if backend returns clientId
-        if (fetchedNotices.length > 0) {
-          console.log('📸 [BACKEND CHECK] First notice from backend:', {
-            id: fetchedNotices[0].id,
-            hasClientId: !!fetchedNotices[0].clientId,
-            clientId: fetchedNotices[0].clientId,
-            createdAt: fetchedNotices[0].createdAt
-          });
-        }
-        
-        setNotices(fetchedNotices);
-      } catch (noticesError) {
-        console.warn('Failed to fetch notices:', noticesError);
-        setNotices([]);
+      const fetchedNotices = noticesResponse.items || [];
+      
+      // DEBUG: Check if backend returns clientId
+      if (fetchedNotices.length > 0) {
+        console.log('📸 [BACKEND CHECK] First notice from backend:', {
+          id: fetchedNotices[0].id,
+          hasClientId: !!fetchedNotices[0].clientId,
+          clientId: fetchedNotices[0].clientId,
+          createdAt: fetchedNotices[0].createdAt
+        });
       }
+      
+      setNotices(fetchedNotices);
     } catch (error: any) {
       console.error("Error getting day logs:", error);
       
