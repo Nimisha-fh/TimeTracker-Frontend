@@ -8,6 +8,8 @@ export interface CreateNoticeRequest {
   clientId?: string;
   workdayId?: string;
   workdayDate?: string; // YYYY-MM-DD format
+  activityId?: string; // Associated activity ID
+  activityType?: string; // Associated activity type
 }
 
 export interface GetNoticesParams {
@@ -37,6 +39,9 @@ export interface Notice {
   visibilityScope: 'org' | 'team' | 'custom';
   targetIds?: string[];
   createdAt: string;
+  activityId?: string; // Associated activity ID
+  activityType?: string; // Associated activity type
+  activityName?: string; // Activity display name (from backend)
 }
 
 class NoticesService {

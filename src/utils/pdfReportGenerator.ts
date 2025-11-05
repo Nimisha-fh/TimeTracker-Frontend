@@ -48,6 +48,9 @@ interface Notice {
     fullName?: string;
   };
   createdAt: string;
+  activityId?: string; // Associated activity ID
+  activityType?: string; // Associated activity type
+  activityName?: string; // Activity display name
 }
 
 interface PDFReportOptions {
@@ -2054,6 +2057,23 @@ const generateReportHTML = (
               🕐 ${new Date(notice.createdAt).toLocaleString()}
             </div>
           </div>
+          
+          ${notice.activityType || notice.activityName ? `
+            <div style="background: #e3f2fd; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; border-left: 3px solid #2196F3;">
+              <div style="font-size: 9pt; color: #1976D2; font-weight: 600;">
+                📌 Activity: ${notice.activityName || getActivityName(notice.activityType!)}
+              </div>
+              <div style="font-size: 8pt; color: #666; margin-top: 2px;">
+                ${notice.activityId ? `ID: ${notice.activityId}` : 'No active activity'}
+              </div>
+            </div>
+          ` : `
+            <div style="background: #fff3e0; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; border-left: 3px solid #FF9800;">
+              <div style="font-size: 9pt; color: #F57C00; font-weight: 600;">
+                ⚠️ Created without active activity
+              </div>
+            </div>
+          `}
           
           ${(notice.photoUrl || (notice.attachments && notice.attachments.length > 0)) ? `
             <div style="margin: 15px 0; text-align: center;">

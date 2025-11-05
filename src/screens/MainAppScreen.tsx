@@ -46,6 +46,7 @@ import ActivityRequirementsModal from "@/components/ActivityRequirementsModal";
 
 // Global backup storage (survives component unmount/remount)
 let globalActivitiesBackup: Record<string, ActivityState> = {};
+let globalCurrentActivity: string | null = null;
 
 interface MainAppScreenProps {
   navigation: any;
@@ -115,7 +116,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     }
   }, [workdayId, isWorkdayActive]);
 
-  const [currentActivity, setCurrentActivity] = useState<string | null>(null);
+  const [currentActivity, setCurrentActivity] = useState<string | null>(globalCurrentActivity); // Restore from global
   const [adminActivities, setAdminActivities] = useState<AdminActivity[]>([]);
   const [isLoadingAdminActivities, setIsLoadingAdminActivities] = useState(true);
   const [activities, setActivities] = useState<Record<string, ActivityState>>({});
@@ -213,6 +214,16 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           }
           
           activitiesLoadedRef.current = true; // Mark as loaded
+          
+          // Restore currentActivity if component was remounted
+          if (globalCurrentActivity && !currentActivity) {
+            const restoredActivity = Object.keys(globalActivitiesBackup).find(k => globalActivitiesBackup[k]?.isActive);
+            if (restoredActivity) {
+              console.log('💾 [RESTORE] Restoring currentActivity from global:', restoredActivity);
+              setCurrentActivity(restoredActivity);
+            }
+          }
+          
           return initialActivities;
         });
         
@@ -662,18 +673,19 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     }
   }, [workdayStartTime]);
 
-  // Backup activities state whenever it changes (survives component unmount)
+  // Backup activities state and currentActivity whenever they change (survives component unmount)
   useEffect(() => {
     if (Object.keys(activities).length > 0) {
       globalActivitiesBackup = activities; // Save to global variable
+      globalCurrentActivity = currentActivity; // Save current activity
       if (__DEV__) {
         const activeOnes = Object.keys(activities).filter(k => activities[k]?.isActive);
         if (activeOnes.length > 0) {
-          console.log('💾 [BACKUP] Saved activities state to GLOBAL:', activeOnes.map(k => `${k}(active, ${activities[k].time}s)`));
+          console.log('💾 [BACKUP] Saved to GLOBAL - activities:', activeOnes.map(k => `${k}(active, ${activities[k].time}s)`), 'currentActivity:', currentActivity);
         }
       }
     }
-  }, [activities]);
+  }, [activities, currentActivity]);
 
   useEffect(() => {
     if (activityTimerRef.current) {
@@ -1989,13 +2001,15 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           // Store activities state BEFORE camera opens (to global variable)
           const activitiesSnapshot = { ...activities };
           globalActivitiesBackup = activitiesSnapshot; // Save to GLOBAL NOW
-          console.log('[CAMERA] Activities state BEFORE camera:', JSON.stringify(
-            Object.keys(activitiesSnapshot).map(key => ({
+          globalCurrentActivity = currentActivity; // Save current activity
+          console.log('[CAMERA] State BEFORE camera:', {
+            activities: Object.keys(activitiesSnapshot).map(key => ({
               name: key,
               isActive: activitiesSnapshot[key]?.isActive,
               time: activitiesSnapshot[key]?.time
-            }))
-          ));
+            })),
+            currentActivity: currentActivity
+          });
           console.log('💾 [BACKUP] Explicitly saved to GLOBAL backup before camera');
           
           try {
@@ -2023,14 +2037,20 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               }))
             ));
             
-            // Restore activities state if it was lost
+            // Restore activities state and currentActivity if they were lost
             setActivities(prevActivities => {
               const needsRestore = Object.keys(activitiesSnapshot).some(key => 
                 activitiesSnapshot[key]?.isActive && !prevActivities[key]?.isActive
               );
               
               if (needsRestore) {
-                console.log('[CAMERA] ⚠️ State was lost! Restoring activities...');
+                console.log('[CAMERA] ⚠️ State was lost! Restoring activities and currentActivity...');
+                // Restore currentActivity from snapshot
+                const activeKey = Object.keys(activitiesSnapshot).find(k => activitiesSnapshot[k]?.isActive);
+                if (activeKey) {
+                  setCurrentActivity(activeKey);
+                  console.log('[CAMERA] Restored currentActivity:', activeKey);
+                }
                 return activitiesSnapshot;
               } else {
                 console.log('[CAMERA] ✅ State preserved, forcing render update');
@@ -2065,11 +2085,22 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
                   
                   if (uploaded && uploaded.imageId) {
                     const notices = getNoticesService();
+                    
+                    // Get current activity info for the notice
+                    const activeActivity = Object.entries(activities).find(([_, act]) => act?.isActive);
+                    const activityInfo = activeActivity ? {
+                      activityId: activeActivity[1].id || undefined,
+                      activityType: adminActivities.find(a => a.name === activeActivity[0])?.type,
+                    } : {};
+                    
+                    console.log('[NOTICE] Creating photo notice with activity:', activityInfo);
+                    
                     await notices.createNotice({
                       mediaIds: [uploaded.imageId],
                       visibilityScope: 'org',
                       workdayId: workdayId || undefined,
                       workdayDate: getWorkdayDate(),
+                      ...activityInfo,
                     });
                     
                     showToast('Photo notice posted successfully');
@@ -2155,11 +2186,22 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
                   try {
                     setShowCommentOverlay(false);
                     const notices = getNoticesService();
+                    
+                    // Get current activity info for the comment
+                    const activeActivity = Object.entries(activities).find(([_, act]) => act?.isActive);
+                    const activityInfo = activeActivity ? {
+                      activityId: activeActivity[1].id || undefined,
+                      activityType: adminActivities.find(a => a.name === activeActivity[0])?.type,
+                    } : {};
+                    
+                    console.log('[NOTICE] Creating comment notice with activity:', activityInfo);
+                    
                     await notices.createNotice({
                       text: trimmed,
                       visibilityScope: 'org',
                       workdayId: workdayId || undefined,
                       workdayDate: getWorkdayDate(),
+                      ...activityInfo,
                     });
                     setCommentText('');
                     Alert.alert('Posted', 'Your comment has been posted.');
