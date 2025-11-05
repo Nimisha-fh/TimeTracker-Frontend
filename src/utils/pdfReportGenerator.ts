@@ -1061,7 +1061,11 @@ const generateReportHTML = (
     : 0;
 
   const totalActivitySeconds = stats.reduce((sum, s) => sum + s.totalSeconds, 0);
-  const totalPhotoCount = dayLogs.activities?.reduce((sum, a) => sum + (a.photos?.length || 0), 0) || 0;
+  
+  // Count photos from both activities AND notices
+  const activityPhotos = dayLogs.activities?.reduce((sum, a) => sum + (a.photos?.length || 0), 0) || 0;
+  const noticePhotos = notices?.filter(n => n.photoUrl || (n.attachments && n.attachments.length > 0)).length || 0;
+  const totalPhotoCount = activityPhotos + noticePhotos;
   
   // Calculate productivity score (0-100)
   const productivityScore = bufferAnalysis
