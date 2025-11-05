@@ -101,14 +101,15 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
   return (
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={{ flex: 1 }}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 20}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          bounces={false}
           style={{ flex: 1 }}
         >
           {/* Header Section */}
@@ -210,6 +211,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     paddingHorizontal: horizontalScale(20),
+    paddingBottom: verticalScale(20),
   },
   headerSection: {
     alignItems: "center",
@@ -236,7 +238,7 @@ const styles = StyleSheet.create({
   formSection: {
     justifyContent: "center",
     marginBottom: verticalScale(10),
-    marginTop: verticalScale(80),
+    marginTop: verticalScale(20),
   },
   inputContainer: {
     marginBottom: verticalScale(15),
