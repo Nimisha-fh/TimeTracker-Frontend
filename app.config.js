@@ -40,6 +40,8 @@ module.exports = {
     developmentClient: {
       silentLaunch: true,
     },
+    // 🔥 FORCE TUNNEL MODE - Bypass VPN issues
+    hostType: 'tunnel',
     // 🔥 PLUGINS CONFIGURATION (only installed plugins)
     plugins: [
       [

@@ -27,6 +27,7 @@ import { useAppDispatch } from "@/store/hooks";
 import { secureTokenStorage } from "@/utils/secureStorage";
 import { clearSession } from "@/utils/sessionUtils";
 import { Platform } from "react-native";
+import { getActiveBackendUrl } from '../../backend-config';
 
 // Try to import expo-constants if available (optional)
 let Constants: any = null;
@@ -36,51 +37,8 @@ try {
   // expo-constants not available, will use fallback detection
 }
 
-// 🔥 ENHANCED: Use proper network mapping for development
-// Android Emulator: Use 10.0.2.2 (maps to host machine's localhost)
-// Real Android Device: Use computer's LAN IP (192.168.178.157)
-// iOS Simulator: Use localhost (127.0.0.1)
-// Real iOS Device: Use computer's LAN IP (192.168.178.157)
-const getApiBaseUrl = (): string => {
-  if (Platform.OS === "android") {
-    // Try to detect if it's an emulator
-    // In development mode, default to emulator IP for Android
-    if (__DEV__) {
-      // Use LAN IP for both emulator and real device (works better for this network)
-      console.log('🌐 [AXIOS] Development mode detected, using LAN IP (192.168.178.157)');
-      console.log('🌐 [AXIOS] This works for both Android emulator and real devices on this network');
-      return "http://192.168.178.157:8000";
-    } else {
-      // Production mode - assume real device, use LAN IP
-      const isEmulator = Constants?.deviceName?.includes('emulator') ||
-                         Constants?.deviceName?.includes('sdk') ||
-                         Constants?.deviceName?.includes('generic');
-      
-      if (isEmulator) {
-        console.log('🌐 [AXIOS] Detected Android emulator, using 10.0.2.2');
-        return "http://10.0.2.2:8000";
-      } else {
-        console.log('🌐 [AXIOS] Detected real Android device, using LAN IP');
-        return "http://192.168.178.157:8000";
-      }
-    }
-  } else if (Platform.OS === "ios") {
-    // iOS Simulator can use localhost
-    if (__DEV__) {
-      console.log('🌐 [AXIOS] Development mode detected, using iOS localhost');
-      return "http://127.0.0.1:8000";
-    } else {
-      // Real iOS device uses LAN IP
-      console.log('🌐 [AXIOS] Detected real iOS device, using LAN IP');
-      return "http://192.168.178.157:8000";
-    }
-  }
-  
-  // Default fallback
-  return "http://192.168.178.157:8000";
-};
-
-const API_BASE_URL = getApiBaseUrl();
+// 🔥 SIMPLIFIED: Use backend-config.ts for flexible URL configuration
+const API_BASE_URL = getActiveBackendUrl();
 
 interface AxiosContextType {
   axiosInstance: AxiosInstance;
