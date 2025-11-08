@@ -299,9 +299,13 @@ const AnalyticsScreen: React.FC = () => {
       
       // Note: Sharing dialog was already opened by pdfReportGenerator
       // Show success message after sharing dialog closes (user will see this)
+      const uploadMessage = result.uploadedToBackend 
+        ? '\n\n✅ PDF uploaded to server successfully!\nAdmins can view it in the Admin Panel.'
+        : '\n\n⚠️ Could not upload to server, but PDF is saved locally.';
+      
       Alert.alert(
         "PDF Generated Successfully!",
-        "PDF report generated successfully!\n\n📄 INSTRUCTIONS:\n1. Use the sharing dialog that opened\n2. Choose an option:\n   • Drive → Google Drive (Recommended)\n   • Save to device or Files → Downloads\n   • Or any other app\n3. After saving, find it in:\n   • Google Drive (if using Drive)\n   • File Manager → Downloads (Android)\n   • Files app (iOS)",
+        `PDF report generated successfully!${uploadMessage}\n\n📄 INSTRUCTIONS:\n1. Use the sharing dialog that opened\n2. Choose an option:\n   • Drive → Google Drive (Recommended)\n   • Save to device or Files → Downloads\n   • Or any other app\n3. After saving, find it in:\n   • Google Drive (if using Drive)\n   • File Manager → Downloads (Android)\n   • Files app (iOS)`,
         [{ text: "OK" }]
       );
     } catch (error: any) {

@@ -22,6 +22,7 @@ import AdminTabNavigation, { AdminTab } from '@/components/AdminTabNavigation';
 import ActivityManagementTab from '@/screens/admin/tabs/ActivityManagementTab';
 import UserManagementTab from '@/screens/admin/tabs/UserManagementTab';
 import PictureGalleryTab from '@/screens/admin/tabs/PictureGalleryTab';
+import PDFReportsTab from '@/screens/admin/tabs/PDFReportsTab';
 import MonitoringTab from '@/screens/admin/tabs/MonitoringTab';
 
 interface AdminDashboardProps {
@@ -53,10 +54,10 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigation }) => {
       component: PictureGalleryTab,
     },
     {
-      id: 'monitoring',
-      label: 'Monitor',
-      icon: 'dashboard',
-      component: MonitoringTab,
+      id: 'reports',
+      label: 'PDFs',
+      icon: 'description',
+      component: PDFReportsTab,
     },
   ];
 

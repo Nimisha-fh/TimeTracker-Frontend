@@ -58,7 +58,7 @@ const AdminTabNavigation: React.FC<AdminTabNavigationProps> = ({
             >
             <Icon
               name={tab.icon}
-              size={moderateScale(18)}
+              size={moderateScale(16)}
               color={activeTab === tab.id ? WHITE : MEDIUM_GRAY}
               style={styles.tabIcon}
             />
@@ -94,12 +94,11 @@ const styles = StyleSheet.create({
   tab: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: horizontalScale(6),
-    paddingVertical: verticalScale(4),
-    marginRight: horizontalScale(4),
-    borderRadius: moderateScale(4),
+    paddingHorizontal: horizontalScale(10),
+    paddingVertical: verticalScale(8),
+    marginRight: horizontalScale(6),
+    borderRadius: moderateScale(8),
     backgroundColor: 'transparent',
-    minWidth: horizontalScale(60),
     justifyContent: 'center',
   },
   activeTab: {
@@ -114,13 +113,12 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
   tabIcon: {
-    marginRight: horizontalScale(4),
+    marginRight: horizontalScale(6),
   },
   tabText: {
-    fontSize: moderateScale(15),
+    fontSize: moderateScale(13),
     fontWeight: '600',
     color: MEDIUM_GRAY,
-    textAlign: 'center',
   },
   activeTabText: {
     color: WHITE,

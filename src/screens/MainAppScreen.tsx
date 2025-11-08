@@ -44,6 +44,7 @@ import { getUploadsService } from "@/services/Uploads";
 import { getSharedTimerService } from "@/services/SharedTimer";
 import { getNoticesService } from "@/services/notices";
 import ActivityRequirementsModal from "@/components/ActivityRequirementsModal";
+import { secureTokenStorage } from "@/utils/secureStorage";
 
 // Global backup storage (survives component unmount/remount)
 let globalActivitiesBackup: Record<string, ActivityState> = {};
@@ -97,6 +98,36 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     }
   }, [authReady, isAuthenticated, user, workdayId]);
 
+
+  // Restore activities from AsyncStorage on mount (for camera-induced app reload)
+  React.useEffect(() => {
+    const restoreFromStorage = async () => {
+      try {
+        const backup = await secureTokenStorage.getItem('activities_backup');
+        if (backup) {
+          const parsed = JSON.parse(backup);
+          const timeSinceBackup = Date.now() - (parsed.timestamp || 0);
+          
+          // Only restore if backup is less than 2 minutes old (camera scenario)
+          if (timeSinceBackup < 120000) {
+            globalActivitiesBackup = parsed.activities || {};
+            globalCurrentActivity = parsed.currentActivity || null;
+            console.log('💾 [RESTORE] Restored from AsyncStorage:', {
+              activities: Object.keys(globalActivitiesBackup).filter(k => globalActivitiesBackup[k]?.isActive),
+              currentActivity: globalCurrentActivity,
+              age: `${Math.floor(timeSinceBackup / 1000)}s ago`,
+            });
+          } else {
+            console.log('💾 [RESTORE] Backup too old, ignoring');
+          }
+        }
+      } catch (error) {
+        console.error('Failed to restore activities from storage:', error);
+      }
+    };
+    
+    restoreFromStorage();
+  }, []);
 
   // Load admin activities when component mounts
   React.useEffect(() => {
@@ -195,10 +226,19 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
           const initialActivities: Record<string, ActivityState> = {};
           response.data.activities.forEach(activity => {
             const existing = sourceState[activity.name]; // Use current or backup state
+            
+            // Calculate current time if activity is active (fixes timer after app reload)
+            let currentTime = existing?.time || 0;
+            if (existing?.isActive && existing?.startTime) {
+              const elapsed = Math.floor((Date.now() - existing.startTime) / 1000);
+              currentTime = Math.max(0, elapsed);
+              console.log(`⏱️ [RESTORE] Calculated time for ${activity.name}: ${currentTime}s (was ${existing.time}s)`);
+            }
+            
             initialActivities[activity.name] = {
               id: existing?.id || null,
               isActive: existing?.isActive || false, // Preserve isActive state
-              time: existing?.time || 0, // Preserve existing timer
+              time: currentTime, // Use calculated time to fix timer after reload
               startTime: existing?.startTime || null, // Preserve start time
               isSelected: existing?.isSelected || false, // Preserve selection
               requiresReason: activity.requires_reason,
@@ -675,15 +715,23 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
     }
   }, [workdayStartTime]);
 
-  // Backup activities state and currentActivity whenever they change (survives component unmount)
+  // Backup activities state and currentActivity whenever they change (survives component unmount AND app reload)
   useEffect(() => {
     if (Object.keys(activities).length > 0) {
       globalActivitiesBackup = activities; // Save to global variable
       globalCurrentActivity = currentActivity; // Save current activity
+      
+      // ALSO save to AsyncStorage to survive app reload (when Android kills app for camera)
+      secureTokenStorage.setItem('activities_backup', JSON.stringify({
+        activities,
+        currentActivity,
+        timestamp: Date.now(),
+      })).catch(err => console.error('Failed to backup activities to storage:', err));
+      
       if (__DEV__) {
         const activeOnes = Object.keys(activities).filter(k => activities[k]?.isActive);
         if (activeOnes.length > 0) {
-          console.log('💾 [BACKUP] Saved to GLOBAL - activities:', activeOnes.map(k => `${k}(active, ${activities[k].time}s)`), 'currentActivity:', currentActivity);
+          console.log('💾 [BACKUP] Saved to GLOBAL + AsyncStorage - activities:', activeOnes.map(k => `${k}(active, ${activities[k].time}s)`), 'currentActivity:', currentActivity);
         }
       }
     }
@@ -2070,8 +2118,7 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
               }
             });
             
-            // Force UI refresh
-            setActivityTimerKey(prev => prev + 1);
+            // Force UI refresh (but don't increment timer key to avoid resetting display)
             setForceRenderKey(prev => prev + 1);
 
             if (!result.canceled && result.assets && result.assets.length > 0) {

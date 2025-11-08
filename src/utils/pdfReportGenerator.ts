@@ -9,6 +9,8 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { Platform, Alert } from 'react-native';
 import { DayLogsResponse } from '@/services/ActivityLogs';
 import { formatDuration, epochToBerlinTimeWithSeconds, epochToBerlinDate } from './timeUtils';
+import { getActiveBackendUrl } from '../../backend-config';
+import { secureTokenStorage } from './secureStorage';
 import {
   calculateBufferTime,
   calculateEnhancedBufferTime,
@@ -2342,6 +2344,40 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
     //   }
     // }
 
+    // Upload PDF to backend
+    let uploadSuccess = false;
+    try {
+      console.log('📤 [PDF UPLOAD] Attempting to upload PDF to backend...');
+      
+      const formData = new FormData();
+      formData.append('pdf_file', {
+        uri: savedPath || uri,
+        name: filename,
+        type: 'application/pdf',
+      } as any);
+      formData.append('workday_id', dayLogs.workday?.workday_id || '');
+      formData.append('date', dateStr);
+      
+      const uploadResponse = await fetch(`${getActiveBackendUrl()}/reports/upload`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${await secureTokenStorage.getItem('access_token')}`,
+        },
+        body: formData,
+      });
+      
+      if (uploadResponse.ok) {
+        const uploadResult = await uploadResponse.json();
+        console.log('✅ [PDF UPLOAD] PDF uploaded successfully:', uploadResult.data?.report_id);
+        uploadSuccess = true;
+      } else {
+        console.warn('⚠️ [PDF UPLOAD] Upload failed:', uploadResponse.status, await uploadResponse.text());
+      }
+    } catch (uploadError) {
+      console.error('❌ [PDF UPLOAD] Error uploading PDF:', uploadError);
+      // Continue with local save even if upload fails
+    }
+    
     // Check if sharing is available
     const isAvailable = await Sharing.isAvailableAsync();
     
@@ -2375,10 +2411,11 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
     console.log('📄 [PDF GENERATION] ============================================');
     console.log('✅ [PDF GENERATION] PDF generation completed successfully');
     
-    // Return file info (backend upload disabled)
+    // Return file info with upload status
     return {
       savedPath: savedPath || uri,
       sharingAvailable: isAvailable,
+      uploadedToBackend: uploadSuccess,
     };
   } catch (error: any) {
     console.error('❌ [PDF GENERATION] Error generating PDF report:', error);
