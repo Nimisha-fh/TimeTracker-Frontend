@@ -63,21 +63,38 @@ const PDFReportsTab: React.FC<PDFReportsTabProps> = ({ navigation }) => {
     try {
       // Fetch reports from backend
       const token = await secureTokenStorage.getItem('admin_token');
-      const response = await fetch(
-        `${getActiveBackendUrl()}/admin/dashboard/reports?limit=100&sort=date_desc`,
-        {
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          }
+      const backendUrl = getActiveBackendUrl();
+      const url = `${backendUrl}/admin/dashboard/reports?limit=100&sort=date_desc`;
+      
+      console.log('📄 [ADMIN PDFs] Fetching reports from:', url);
+      console.log('📄 [ADMIN PDFs] Admin token:', token ? 'Present' : 'Missing');
+      
+      const response = await fetch(url, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
         }
-      );
+      });
+      
+      console.log('📄 [ADMIN PDFs] Response status:', response.status, response.statusText);
       
       const responseData = await response.json();
+      console.log('📄 [ADMIN PDFs] Response data:', JSON.stringify(responseData, null, 2));
       
       if (responseData?.data?.items || responseData?.items) {
         const items = responseData?.data?.items || responseData?.items;
-        console.log('📄 [ADMIN] Loaded PDF reports:', items.length);
+        console.log('✅ [ADMIN PDFs] Loaded PDF reports:', items.length);
+        console.log('📄 [ADMIN PDFs] Reports:', items);
+        
+        // Debug first report user info
+        if (items.length > 0) {
+          console.log('📄 [ADMIN PDFs] First report user info:', {
+            userId: items[0].userId,
+            username: items[0].username,
+            userFullName: items[0].userFullName,
+          });
+        }
+        
         setReports(items);
       } else {
         // Mock data for development
@@ -201,9 +218,9 @@ const PDFReportsTab: React.FC<PDFReportsTabProps> = ({ navigation }) => {
           onPress: async () => {
             try {
               const token = await secureTokenStorage.getItem('admin_token');
-              const deleteUrl = `${getActiveBackendUrl()}/admin/reports/${report.id}`;
+              const deleteUrl = `${getActiveBackendUrl()}/admin/dashboard/reports/${report.id}`;
               
-              console.log('🗑️ Deleting report:', deleteUrl);
+              console.log('🗑️ [ADMIN PDFs] Deleting report:', deleteUrl);
               
               const deleteResponse = await fetch(deleteUrl, {
                 method: 'DELETE',
@@ -273,23 +290,25 @@ const PDFReportsTab: React.FC<PDFReportsTabProps> = ({ navigation }) => {
         
         <View style={styles.reportHeaderInfo}>
           <Text style={styles.reportFileName} numberOfLines={1}>
-            {report.fileName}
+            📄 {report.fileName}
           </Text>
           <Text style={styles.reportDate}>
             📅 {formatDate(report.date)}
           </Text>
         </View>
         
-        <Text style={styles.timeAgo}>
-          {getTimeAgo(report.generatedAt)}
-        </Text>
+        <View style={styles.timeAgoContainer}>
+          <Text style={styles.timeAgo}>
+            {getTimeAgo(report.generatedAt)}
+          </Text>
+        </View>
       </View>
 
       {/* User Info */}
       <View style={styles.reportUser}>
         <Icon name="person" type="material" size={moderateScale(16)} color={MEDIUM_GRAY} />
         <Text style={styles.reportUsername}>
-          {report.userFullName || report.username}
+          {report.userFullName || report.username || `User ID: ${report.userId}` || 'Unknown User'}
         </Text>
       </View>
 
@@ -511,6 +530,9 @@ const styles = StyleSheet.create({
   reportDate: {
     fontSize: moderateScale(11),
     color: MEDIUM_GRAY,
+  },
+  timeAgoContainer: {
+    alignItems: 'flex-end',
   },
   timeAgo: {
     fontSize: moderateScale(10),

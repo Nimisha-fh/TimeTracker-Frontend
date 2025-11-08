@@ -134,27 +134,61 @@ const AnalyticsScreen: React.FC = () => {
     try {
       setIsLoading(true);
       
-      // Fetch activity logs and notices in PARALLEL for faster loading
-      const [response, noticesResponse] = await Promise.all([
-        activityLogsService.getLogsByDate(selectedDate, 'Europe/Berlin'),
-        noticesService.getNotices().catch(err => {
-          console.warn('Failed to fetch notices:', err);
-          return { items: [] };
-        })
-      ]);
+      // Fetch activity logs (notices will come from Redux instead of backend)
+      const response = await activityLogsService.getLogsByDate(selectedDate, 'Europe/Berlin');
       
       setDayLogs(response);
       
-      const fetchedNotices = noticesResponse.items || [];
+      // Fetch actual notices from backend to get photo URLs
+      // Then merge with Redux data for accurate timestamps and activity names
+      let fetchedNotices = [];
       
-      // DEBUG: Check if backend returns clientId
-      if (fetchedNotices.length > 0) {
-        console.log('📸 [BACKEND CHECK] First notice from backend:', {
-          id: fetchedNotices[0].id,
-          hasClientId: !!fetchedNotices[0].clientId,
-          clientId: fetchedNotices[0].clientId,
-          createdAt: fetchedNotices[0].createdAt
+      try {
+        const noticesResponse = await noticesService.getNotices({
+          date: selectedDate,
+          scope: 'org',
+          limit: 50,
         });
+        
+        const backendNotices = noticesResponse.items || [];
+        
+        // Filter backend notices to only include those in Redux (current session)
+        const reduxNoticeIds = new Set(reduxNotices.map(n => n.id));
+        
+        fetchedNotices = backendNotices
+          .filter(notice => reduxNoticeIds.has(notice.id))
+          .map(notice => {
+            // Merge backend data (photos) with Redux data (accurate timestamps, activity names)
+            const reduxNotice = reduxNotices.find(n => n.id === notice.id);
+            
+            return {
+              ...notice,
+              activityName: reduxNotice?.activityName || notice.activityName || 'Unknown Activity',
+              // Keep backend photo URLs and other data
+            };
+          });
+        
+        console.log(`📸 [NOTICES] Merged ${fetchedNotices.length} notices from backend with Redux metadata`);
+        
+      } catch (err) {
+        console.warn('Failed to fetch notices from backend, using Redux only (no photos):', err);
+        
+        // Fallback: Use Redux only if backend fails
+        fetchedNotices = reduxNotices.map(reduxNotice => ({
+          id: reduxNotice.id || '',
+          text: reduxNotice.type === 'comment' ? 'Comment added' : 'Photo captured',
+          createdAt: reduxNotice.createdAt || new Date(reduxNotice.clickTime).toISOString(),
+          activityName: reduxNotice.activityName,
+          activityId: '',
+          activityType: '',
+          authorUserId: user?.id || '',
+          author: {
+            username: user?.username || 'User',
+            fullName: user?.fullName || user?.username || 'User',
+          },
+          attachments: [],
+          workdayId: response?.workday?.workday_id,
+        }));
       }
       
       setNotices(fetchedNotices);
