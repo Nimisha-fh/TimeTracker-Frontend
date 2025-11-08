@@ -331,7 +331,39 @@ const AnalyticsScreen: React.FC = () => {
       //   ✅ Current workday session only (time window)
       const pdfNotices = [...notices]; // Clone to avoid mutating state
       
-      console.log('[PDF] Using filtered notices from Analytics state:', pdfNotices.length);
+      console.log('[PDF] Converting notice images to base64 for embedding...');
+      
+      // Convert image URLs to base64 data URLs for PDF embedding
+      for (let i = 0; i < pdfNotices.length; i++) {
+        const notice = pdfNotices[i];
+        let imageUrl = notice.photoUrl || notice.attachments?.[0]?.url;
+        
+        if (imageUrl) {
+          try {
+            console.log(`[PDF] Converting image ${i + 1}/${pdfNotices.length}...`);
+            const response = await fetch(imageUrl);
+            
+            if (response.ok) {
+              const blob = await response.blob();
+              const base64Data = await new Promise<string>((resolve) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(reader.result as string);
+                reader.readAsDataURL(blob);
+              });
+              
+              // Store base64 in photoUrl for PDF rendering
+              (pdfNotices[i] as any).photoUrl = base64Data;
+              console.log(`[PDF] ✅ Image ${i + 1} converted to base64`);
+            } else {
+              console.warn(`[PDF] ⚠️ Failed to fetch image ${i + 1}:`, response.status);
+            }
+          } catch (imgErr) {
+            console.error(`[PDF] ❌ Error converting image ${i + 1}:`, imgErr);
+          }
+        }
+      }
+      
+      console.log('[PDF] Image conversion complete. Generating PDF...');
 
       const result = await generateActivityPDFReport({
         dayLogs: dayLogs!,
