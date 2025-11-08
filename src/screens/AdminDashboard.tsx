@@ -47,9 +47,9 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigation }) => {
       component: UserManagementTab,
     },
     {
-      id: 'pictures',
-      label: 'Pictures',
-      icon: 'photo',
+      id: 'notices',
+      label: 'Notices',
+      icon: 'notifications',
       component: PictureGalleryTab,
     },
     {

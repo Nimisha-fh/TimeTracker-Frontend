@@ -23,6 +23,8 @@ import {
   BLACK,
 } from '@/constants/colors';
 import { getAdminService, DashboardPicture, PaginationInfo } from '@/services/AdminService';
+import { getNoticesService, Notice } from '@/services/notices';
+import { epochToBerlinTimeWithSeconds } from '@/utils/timeUtils';
 
 interface PictureGalleryTabProps {
   navigation: any;
@@ -32,6 +34,7 @@ const { width: screenWidth } = Dimensions.get('window');
 const imageSize = (screenWidth - horizontalScale(60)) / 2; // 2 columns with margins
 
 const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => {
+  const [notices, setNotices] = useState<Notice[]>([]);
   const [pictures, setPictures] = useState<DashboardPicture[]>([]);
   const [pagination, setPagination] = useState<PaginationInfo>({
     total: 0,
@@ -54,53 +57,50 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
   });
 
   useEffect(() => {
-    loadPictures();
+    loadNotices();
   }, []);
 
-  const loadPictures = async (page: number = 1, currentFilters = filters) => {
+  const loadNotices = async () => {
     setLoading(true);
     try {
-      const adminService = getAdminService();
-      const response = await adminService.getDashboardPictures(page, 20, currentFilters);
+      const noticesService = getNoticesService();
+      const response = await noticesService.getNotices({
+        scope: 'org',
+        limit: 100, // Load all notices
+      });
       
-      if (response.success && response.data) {
-        console.log('API Response - Pictures:', response.data.pictures);
-        console.log('First picture URLs:', response.data.pictures[0]?.photo_url, response.data.pictures[0]?.thumbnail_url);
-        
-        if (page === 1) {
-          setPictures(response.data.pictures);
-        } else {
-          setPictures(prev => [...prev, ...response.data.pictures]);
-        }
-        setPagination(response.data.pagination);
+      if (response && response.items) {
+        console.log('📋 [ADMIN] Loaded notices:', response.items.length);
+        setNotices(response.items);
+        setPagination({
+          total: response.items.length,
+          page: 1,
+          limit: 100,
+          has_more: false,
+          total_pages: 1,
+        });
       } else {
         // Fallback to mock data for development
-        console.log('Backend not ready, using mock data');
-        const mockPictures: DashboardPicture[] = [
+        console.log('📋 [ADMIN] Backend not ready, using mock notices');
+        const mockNotices: Notice[] = [
           {
             id: '1',
-            photo_url: 'https://via.placeholder.com/800x600/4CAF50/FFFFFF?text=Assembly+Work+Photo',
-            thumbnail_url: 'https://via.placeholder.com/300x200/4CAF50/FFFFFF?text=Assembly',
-            user_info: {
-              id: '1',
-              username: 'john_doe',
-              name: 'John Doe',
-            },
-            activity_info: {
-              id: 'activity_1',
-              type: 'assembly',
-              name: 'Assembly Work',
-              start_time: new Date().toISOString(),
-              status: 'active',
-            },
-            upload_metadata: {
-              upload_time: new Date().toISOString(),
-              context: 'activity_requirement',
-              file_size: 1024000,
+            text: null,
+            attachments: [{
+              id: 'photo_1',
+              url: 'https://via.placeholder.com/800x600/4CAF50/FFFFFF?text=Assembly+Work+Photo',
+              thumbnailUrl: 'https://via.placeholder.com/300x200/4CAF50/FFFFFF?text=Assembly',
+              mime: 'image/jpeg',
+              sizeBytes: 1024000,
               width: 1920,
               height: 1080,
-              mime_type: 'image/jpeg',
-            },
+              createdAt: new Date().toISOString(),
+            }],
+            visibilityScope: 'org',
+            createdAt: new Date().toISOString(),
+            activityType: 'task1',
+            activityName: 'Task 1',
+            authorUserId: 'user_1',
           },
           {
             id: '2',
