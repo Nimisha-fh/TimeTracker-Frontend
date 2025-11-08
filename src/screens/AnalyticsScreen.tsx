@@ -146,17 +146,72 @@ const AnalyticsScreen: React.FC = () => {
       try {
         const noticesResponse = await noticesService.getNotices({
           date: selectedDate,
-          scope: 'org',
+          scope: 'mine', // ✅ CRITICAL: Only fetch current user's notices, not all users!
           limit: 50,
         });
         
         const backendNotices = noticesResponse.items || [];
         
+        // Get session time boundaries
+        const workdayStartTs = response?.workday?.start_ts;
+        const workdayEndTs = response?.workday?.end_ts;
+        
+        console.log('🔍 [NOTICE FILTER] Session boundaries:', {
+          start: workdayStartTs ? new Date(workdayStartTs).toISOString() : 'null',
+          end: workdayEndTs ? new Date(workdayEndTs).toISOString() : 'null',
+          backendNoticesCount: backendNotices.length,
+        });
+        
         // Filter backend notices to only include those in Redux (current session)
         const reduxNoticeIds = new Set(reduxNotices.map(n => n.id));
         
         fetchedNotices = backendNotices
-          .filter(notice => reduxNoticeIds.has(notice.id))
+          .filter(notice => {
+            // FILTER 0: ONLY show current user's notices (security check)
+            if (notice.authorUserId && user?.id && notice.authorUserId !== user.id) {
+              console.log('🚫 [EXCLUDE] Notice from different user:', {
+                noticeAuthor: notice.authorUserId,
+                currentUser: user.id,
+              });
+              return false; // EXCLUDE notices from other users!
+            }
+            
+            // FILTER 1: ONLY show notices created DURING the current workday session
+            // Workday session = from start_ts to end_ts (from database)
+            
+            if (!workdayStartTs || !workdayEndTs) {
+              console.warn('⚠️ [NOTICE FILTER] No workday session found - cannot filter notices');
+              return false; // Don't show any notices if no workday session
+            }
+            
+            // Get notice timestamp (prefer Redux clickTime for accuracy)
+            const reduxNotice = reduxNotices.find(n => n.id === notice.id);
+            const noticeTimestamp = reduxNotice?.clickTime || new Date(notice.createdAt).getTime();
+            
+            // FILTER 2: Notice must be WITHIN workday window
+            // start_ts <= notice_timestamp <= end_ts
+            const isWithinWorkday = noticeTimestamp >= workdayStartTs && noticeTimestamp <= workdayEndTs;
+            
+            if (!isWithinWorkday) {
+              console.log('🚫 [EXCLUDE] Notice OUTSIDE workday session:', {
+                noticeId: notice.id?.substring(0, 8),
+                noticeTime: new Date(noticeTimestamp).toISOString(),
+                workdayStart: new Date(workdayStartTs).toISOString(),
+                workdayEnd: new Date(workdayEndTs).toISOString(),
+                beforeStart: noticeTimestamp < workdayStartTs ? 'YES' : 'NO',
+                afterEnd: noticeTimestamp > workdayEndTs ? 'YES' : 'NO',
+              });
+              return false; // EXCLUDE this notice
+            }
+            
+            console.log('✅ [INCLUDE] Notice within workday session:', {
+              noticeId: notice.id?.substring(0, 8),
+              noticeTime: new Date(noticeTimestamp).toISOString(),
+              sessionDuration: `${Math.floor((workdayEndTs - workdayStartTs) / 1000)}s`,
+            });
+            
+            return true; // INCLUDE this notice
+          })
           .map(notice => {
             // Merge backend data (photos) with Redux data (accurate timestamps, activity names)
             const reduxNotice = reduxNotices.find(n => n.id === notice.id);
@@ -168,7 +223,13 @@ const AnalyticsScreen: React.FC = () => {
             };
           });
         
-        console.log(`📸 [NOTICES] Merged ${fetchedNotices.length} notices from backend with Redux metadata`);
+        console.log('═══════════════════════════════════════════════════');
+        console.log(`📸 [NOTICE FILTER SUMMARY]`);
+        console.log(`   Backend returned: ${backendNotices.length} notices (entire day)`);
+        console.log(`   Filtered to: ${fetchedNotices.length} notices (current workday session ONLY)`);
+        console.log(`   Workday: ${new Date(workdayStartTs!).toLocaleTimeString()} → ${new Date(workdayEndTs!).toLocaleTimeString()}`);
+        console.log(`   Excluded: ${backendNotices.length - fetchedNotices.length} notices (before/after session)`);
+        console.log('═══════════════════════════════════════════════════');
         
       } catch (err) {
         console.warn('Failed to fetch notices from backend, using Redux only (no photos):', err);
@@ -264,68 +325,19 @@ const AnalyticsScreen: React.FC = () => {
         devReport.trackUiAction("AnalyticsScreen", "Export PDF", "handleExportPDF");
       }
 
-      // Fetch notices for the selected date to include in PDF
-      let notices = undefined;
-      try {
-        console.log('[PDF] Fetching notices for date:', selectedDate);
-        const noticesService = getNoticesService();
-        const noticesData = await noticesService.getNotices({
-          date: selectedDate,
-          scope: 'org',
-          limit: 50,
-        });
-        console.log('[PDF] Notices response:', JSON.stringify(noticesData, null, 2));
-        notices = noticesData?.items || [];
-        console.log('[PDF] Notices count:', notices.length);
-        if (notices.length > 0) {
-          console.log('[PDF] First notice:', JSON.stringify(notices[0], null, 2));
-          
-          // Convert image URLs to base64 data URLs for PDF embedding
-          for (let i = 0; i < notices.length; i++) {
-            const notice = notices[i];
-            console.log(`[PDF] Notice ${i + 1} - photoUrl:`, notice.photoUrl);
-            console.log(`[PDF] Notice ${i + 1} - attachments:`, JSON.stringify(notice.attachments, null, 2));
-            
-            let imageUrl = notice.photoUrl || notice.attachments?.[0]?.url;
-            if (imageUrl) {
-              // Replace emulator IP with actual host IP for network access
-              imageUrl = imageUrl.replace('http://10.0.2.2:8000', 'http://192.168.178.157:8000');
-              console.log(`[PDF] Notice ${i + 1} - Original URL:`, notice.photoUrl || notice.attachments?.[0]?.url);
-              console.log(`[PDF] Notice ${i + 1} - Corrected URL for fetch:`, imageUrl);
-              try {
-                const response = await fetch(imageUrl);
-                if (response.ok) {
-                  const blob = await response.blob();
-                  const reader = new FileReader();
-                  const base64Promise = new Promise<string>((resolve) => {
-                    reader.onloadend = () => resolve(reader.result as string);
-                    reader.readAsDataURL(blob);
-                  });
-                  const base64Data = await base64Promise;
-                  console.log(`[PDF] Notice ${i + 1} - Converted to base64, length:`, base64Data.length);
-                  // Store base64 in photoUrl for PDF rendering
-                  (notices[i] as any).photoUrl = base64Data;
-                } else {
-                  console.error(`[PDF] Notice ${i + 1} - Failed to fetch image:`, response.status);
-                }
-              } catch (imgErr) {
-                console.error(`[PDF] Notice ${i + 1} - Error fetching image:`, imgErr);
-              }
-            }
-          }
-        } else {
-          console.log('[PDF] No notices found for date:', selectedDate);
-        }
-      } catch (noticeErr) {
-        console.error('[PDF] Failed to fetch notices:', noticeErr);
-        console.warn('Could not fetch notices for PDF, skipping section:', noticeErr);
-      }
+      // Use already-filtered notices from Analytics state
+      // These notices are pre-filtered by:
+      //   ✅ Current user only (scope: 'mine')
+      //   ✅ Current workday session only (time window)
+      const pdfNotices = [...notices]; // Clone to avoid mutating state
+      
+      console.log('[PDF] Using filtered notices from Analytics state:', pdfNotices.length);
 
       const result = await generateActivityPDFReport({
         dayLogs: dayLogs!,
         getActivityName,
         username: user?.username || 'User',
-        notices,
+        notices: pdfNotices, // ✅ Use filtered notices (current user + current session only)
         reduxNotices, // Pass Redux notices for accurate activity name and click time display
       });
 

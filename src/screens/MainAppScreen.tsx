@@ -38,7 +38,7 @@ import {
   startWorkday as startWorkdayAction,
   endWorkday as endWorkdayAction
 } from "@/store/slices/workdaySlice";
-import { addNoticeInfo } from "@/store/slices/noticesSlice";
+import { addNoticeInfo, clearNotices } from "@/store/slices/noticesSlice";
 import { devReport } from "@/utils/devReport";
 import { getUploadsService } from "@/services/Uploads";
 import { getSharedTimerService } from "@/services/SharedTimer";
@@ -909,6 +909,11 @@ const MainAppScreen: React.FC<MainAppScreenProps> = ({ navigation }) => {
       }
       newlyStartedWorkdayRef.current = 'NEW_WORKDAY_STARTING';
       const startTime = Date.now();
+      
+      // Clear old notices from previous sessions
+      dispatch(clearNotices());
+      console.log('🗑️ [WORKDAY START] Cleared old notices from Redux');
+      
       try {
         await dispatch(startWorkdayAction({ 
           start_ts: startTime, 

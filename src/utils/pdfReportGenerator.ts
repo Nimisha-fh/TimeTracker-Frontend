@@ -1617,8 +1617,8 @@ const generateReportHTML = (
         <div class="value">${formatDuration(bufferAnalysis.totalBufferSeconds)} (${bufferAnalysis.bufferPercentage.toFixed(1)}%)</div>
       </div>
       <div class="info-card">
-        <div class="label">Activity Gaps Detected</div>
-        <div class="value">${bufferAnalysis.gaps.length} gaps</div>
+        <div class="label">Post-Activity Idle Time</div>
+        <div class="value">${formatDuration(bufferAnalysis.postWorkIdleSeconds)}</div>
       </div>
       <div class="info-card">
         <div class="label">Pre-Work Idle</div>
