@@ -141,6 +141,15 @@ const TrackingScreen: React.FC = () => {
   // Fetch today's points from MongoDB
   const fetchTodayPoints = async () => {
     try {
+      // WAIT for token to be available before making API call
+      const { default: AsyncStorage } = await import('@react-native-async-storage/async-storage');
+      const token = await AsyncStorage.getItem('access_token');
+      
+      if (!token) {
+        if (__DEV__) console.warn('[GPS] No access token available, skipping fetch');
+        return;
+      }
+      
       if (__DEV__) console.log(`🔍 [DEV] Fetching points for date: ${currentDate}`);
       
       const response = await trackingService.getPointsByDate(currentDate, 'Europe/Berlin');
