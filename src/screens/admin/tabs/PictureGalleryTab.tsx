@@ -63,17 +63,22 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
   const loadNotices = async () => {
     setLoading(true);
     try {
-      const noticesService = getNoticesService();
-      const response = await noticesService.getNotices({
-        scope: 'org',
-        limit: 100, // Load all notices
+      // Use admin service to get notices (requires admin token)
+      const adminService = getAdminService();
+      // Backend provides: GET /admin/dashboard/notices
+      const response = await adminService.axiosInstance.get('/admin/dashboard/notices', {
+        params: {
+          scope: 'org',
+          limit: 100,
+        }
       });
       
-      if (response && response.items) {
-        console.log('📋 [ADMIN] Loaded notices:', response.items.length);
-        setNotices(response.items);
+      if (response.data?.data?.items || response.data?.items) {
+        const items = response.data?.data?.items || response.data?.items;
+        console.log('📋 [ADMIN] Loaded notices:', items.length);
+        setNotices(items);
         setPagination({
-          total: response.items.length,
+          total: items.length,
           page: 1,
           limit: 100,
           has_more: false,
@@ -172,7 +177,7 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    await loadPictures(1, filters);
+    await loadNotices();
     setRefreshing(false);
   };
 
@@ -247,7 +252,115 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
   };
 
-      const renderPictureItem = (picture: DashboardPicture, index: number) => (
+  const renderNoticeItem = (notice: Notice, index: number) => {
+    const hasPhoto = notice.attachments && notice.attachments.length > 0;
+    
+    // Fix image URLs: Replace old IP with current backend URL
+    let photoUrl = hasPhoto ? notice.attachments![0].url : null;
+    let thumbnailUrl = hasPhoto ? notice.attachments![0].thumbnailUrl : null;
+    
+    if (photoUrl) {
+      photoUrl = photoUrl.replace('http://192.168.178.157:8000', 'http://10.209.117.65:8000');
+    }
+    if (thumbnailUrl) {
+      thumbnailUrl = thumbnailUrl.replace('http://192.168.178.157:8000', 'http://10.209.117.65:8000');
+    }
+    
+    const hasText = notice.text && notice.text.trim().length > 0;
+    
+    // Debug logging
+    if (index === 0) {
+      console.log('📸 [ADMIN NOTICE] First notice:', {
+        id: notice.id,
+        hasPhoto,
+        photoUrl,
+        thumbnailUrl,
+        activityName: notice.activityName,
+        author: (notice as any).author,
+      });
+    }
+    
+    return (
+      <TouchableOpacity
+        key={`${notice.id}-${index}`}
+        style={styles.pictureItem}
+        onPress={() => {
+          setSelectedPicture({
+            id: notice.id,
+            photo_url: photoUrl || '', // Already has corrected URL
+            thumbnail_url: thumbnailUrl || '', // Already has corrected URL
+            user_info: {
+              id: notice.authorUserId || '',
+              username: (notice as any).author?.username || 'Unknown',
+              name: (notice as any).author?.fullName || 'Unknown User',
+            },
+            activity_info: {
+              id: notice.activityId || '',
+              type: notice.activityType || '',
+              name: notice.activityName || 'Unknown Activity',
+              start_time: notice.createdAt,
+              status: 'active',
+            },
+            upload_metadata: {
+              upload_time: notice.createdAt,
+              context: 'notice',
+              file_size: hasPhoto ? (notice.attachments![0].sizeBytes || 0) : 0,
+              width: hasPhoto ? (notice.attachments![0].width || 0) : 0,
+              height: hasPhoto ? (notice.attachments![0].height || 0) : 0,
+              mime_type: hasPhoto ? (notice.attachments![0].mime || 'image/jpeg') : '',
+            },
+          });
+          setShowLightbox(true);
+        }}
+      >
+        <View style={styles.imageContainer}>
+          {hasPhoto && (thumbnailUrl || photoUrl) ? (
+            <Image
+              source={{ uri: thumbnailUrl || photoUrl || '' }}
+              style={styles.thumbnailImage}
+              resizeMode="cover"
+              onError={(error) => {
+                console.log('❌ Failed to load image:', thumbnailUrl || photoUrl, error.nativeEvent.error);
+              }}
+              onLoad={() => {
+                console.log('✅ Image loaded successfully:', thumbnailUrl || photoUrl);
+              }}
+            />
+          ) : (
+            <View style={[styles.imagePlaceholder, { backgroundColor: '#f0f0f0' }]}>
+              <Icon name="comment" type="material" size={moderateScale(40)} color={MEDIUM_GRAY} />
+              <Text style={styles.placeholderText}>Comment</Text>
+            </View>
+          )}
+          
+          <View style={styles.imageOverlay}>
+            <Icon 
+              name={hasPhoto ? 'camera' : 'comment'} 
+              type="material"
+              size={moderateScale(16)} 
+              color={WHITE} 
+            />
+          </View>
+        </View>
+        
+        <View style={styles.pictureInfo}>
+          <Text style={styles.activityName} numberOfLines={1}>
+            {notice.activityName || 'Unknown Activity'}
+          </Text>
+          <Text style={styles.userName} numberOfLines={1}>
+            👤 {(notice as any).author?.username || 'Unknown'}
+          </Text>
+          {hasText && (
+            <Text style={styles.noticeText} numberOfLines={2}>
+              💬 {notice.text}
+            </Text>
+          )}
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
+  const renderPictureItem = (picture: DashboardPicture, index: number) => (
         <TouchableOpacity
           key={`${picture.id}-${index}`}
           style={styles.pictureItem}
@@ -316,9 +429,9 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.lightboxImageContainer}>
-              {imageUrls[selectedPicture.id]?.full ? (
+              {selectedPicture.photo_url ? (
                 <Image
-                  source={{ uri: imageUrls[selectedPicture.id].full }}
+                  source={{ uri: selectedPicture.photo_url }}
                   style={styles.fullImage}
                   resizeMode="contain"
                 />
@@ -411,23 +524,23 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
         }
         onScrollEndDrag={handleLoadMore}
       >
-        {loading && pictures.length === 0 ? (
+        {loading && notices.length === 0 ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color={PRIMARY_ORANGE} />
-            <Text style={styles.loadingText}>Loading pictures...</Text>
+            <Text style={styles.loadingText}>Loading notices...</Text>
           </View>
-        ) : pictures.length === 0 ? (
+        ) : notices.length === 0 ? (
           <View style={styles.emptyContainer}>
-            <Icon name="photo-library" size={48} color={MEDIUM_GRAY} />
-            <Text style={styles.emptyText}>No pictures found</Text>
+            <Icon name="notifications" size={48} color={MEDIUM_GRAY} />
+            <Text style={styles.emptyText}>No notices found</Text>
             <Text style={styles.emptySubtext}>
-              Pictures will appear here as users upload them
+              Notices (photos & comments) will appear here as users create them
             </Text>
           </View>
         ) : (
           <>
             <View style={styles.picturesGrid}>
-              {pictures.map((picture, index) => renderPictureItem(picture, index))}
+              {notices.map((notice, index) => renderNoticeItem(notice, index))}
             </View>
             
             {pagination.has_more && (
@@ -576,6 +689,12 @@ const styles = StyleSheet.create({
   uploadTime: {
     fontSize: moderateScale(11),
     color: MEDIUM_GRAY,
+  },
+  noticeText: {
+    fontSize: moderateScale(11),
+    color: DARK_GRAY,
+    marginTop: verticalScale(4),
+    fontStyle: 'italic',
   },
   loadMoreButton: {
     backgroundColor: PRIMARY_ORANGE,
