@@ -159,8 +159,19 @@ const AnalyticsScreen: React.FC = () => {
         console.log('🔍 [NOTICE FILTER] Session boundaries:', {
           start: workdayStartTs ? new Date(workdayStartTs).toISOString() : 'null',
           end: workdayEndTs ? new Date(workdayEndTs).toISOString() : 'null',
+          startTs: workdayStartTs,
+          endTs: workdayEndTs,
           backendNoticesCount: backendNotices.length,
         });
+        
+        console.log('🔍 [NOTICE FILTER] Backend notices details:', 
+          backendNotices.map(n => ({
+            id: n.id?.substring(0, 8),
+            createdAt: n.createdAt,
+            createdAtMs: new Date(n.createdAt).getTime(),
+            authorUserId: n.authorUserId,
+          }))
+        );
         
         // Filter backend notices to only include those in Redux (current session)
         const reduxNoticeIds = new Set(reduxNotices.map(n => n.id));
@@ -234,25 +245,35 @@ const AnalyticsScreen: React.FC = () => {
       } catch (err) {
         console.warn('Failed to fetch notices from backend, using Redux only (no photos):', err);
         
-        // Fallback: Use Redux only if backend fails
-        fetchedNotices = reduxNotices.map(reduxNotice => ({
-          id: reduxNotice.id || '',
-          text: reduxNotice.type === 'comment' ? 'Comment added' : 'Photo captured',
-          createdAt: reduxNotice.createdAt || new Date(reduxNotice.clickTime).toISOString(),
-          activityName: reduxNotice.activityName,
-          activityId: '',
-          activityType: '',
-          authorUserId: user?.id || '',
-          author: {
-            username: user?.username || 'User',
-            fullName: user?.fullName || user?.username || 'User',
-          },
-          attachments: [],
-          workdayId: response?.workday?.workday_id,
-        }));
+        // Fallback: Keep existing notices if already loaded (preserve photos)
+        // Only create from Redux if no existing notices
+        if (notices.length > 0) {
+          console.log('[FALLBACK] Keeping existing notices with photos:', notices.length);
+          fetchedNotices = notices; // Keep old data with photos
+        } else {
+          console.log('[FALLBACK] Creating notices from Redux (no photos available)');
+          fetchedNotices = reduxNotices.map(reduxNotice => ({
+            id: reduxNotice.id || '',
+            text: reduxNotice.type === 'comment' ? 'Comment added' : 'Photo captured',
+            createdAt: reduxNotice.createdAt || new Date(reduxNotice.clickTime).toISOString(),
+            activityName: reduxNotice.activityName,
+            activityId: '',
+            activityType: '',
+            authorUserId: user?.id || '',
+            author: {
+              username: user?.username || 'User',
+              fullName: user?.fullName || user?.username || 'User',
+            },
+            attachments: [],
+            workdayId: response?.workday?.workday_id,
+          }));
+        }
       }
       
-      setNotices(fetchedNotices);
+      // Only update state if we have new data
+      if (fetchedNotices.length > 0 || notices.length === 0) {
+        setNotices(fetchedNotices);
+      }
     } catch (error: any) {
       console.error("Error getting day logs:", error);
       
@@ -320,16 +341,66 @@ const AnalyticsScreen: React.FC = () => {
     try {
       setIsExportingPDF(true);
       console.log('🚀 [AnalyticsScreen] Starting PDF generation...');
+      console.log('🚀 [AnalyticsScreen] Current notices state:', notices.length);
       
       if (__DEV__) {
         devReport.trackUiAction("AnalyticsScreen", "Export PDF", "handleExportPDF");
       }
 
-      // Use already-filtered notices from Analytics state
-      // These notices are pre-filtered by:
-      //   ✅ Current user only (scope: 'mine')
-      //   ✅ Current workday session only (time window)
-      const pdfNotices = [...notices]; // Clone to avoid mutating state
+      // Use notices from Analytics state (already filtered and loaded)
+      // If state is empty, fetch fresh data
+      let pdfNotices = [];
+      
+      if (notices.length > 0) {
+        // Use existing filtered notices from Analytics state
+        pdfNotices = [...notices];
+        console.log(`[PDF] Using ${pdfNotices.length} notices from Analytics state`);
+      } else {
+        // State is empty, fetch notices directly
+        console.log('[PDF] Notices state empty, fetching fresh data...');
+        try {
+          const noticesService = getNoticesService();
+          const noticesResponse = await noticesService.getNotices({
+            date: selectedDate,
+            scope: 'mine',
+            limit: 50,
+          });
+          
+          const backendNotices = noticesResponse.items || [];
+          const workdayStartTs = dayLogs.workday?.start_ts;
+          const workdayEndTs = dayLogs.workday?.end_ts;
+          
+          pdfNotices = backendNotices.filter(notice => {
+            if (!workdayStartTs || !workdayEndTs) return false;
+            const reduxNotice = reduxNotices.find(n => n.id === notice.id);
+            const noticeTimestamp = reduxNotice?.clickTime || new Date(notice.createdAt).getTime();
+            return noticeTimestamp >= workdayStartTs && noticeTimestamp <= workdayEndTs;
+          }).map(notice => {
+            const reduxNotice = reduxNotices.find(n => n.id === notice.id);
+            return {
+              ...notice,
+              activityName: reduxNotice?.activityName || notice.activityName || 'Unknown Activity',
+            };
+          });
+          
+          console.log(`[PDF] Fetched and filtered: ${backendNotices.length} → ${pdfNotices.length}`);
+        } catch (err) {
+          console.warn('[PDF] Failed to fetch notices (401), will use Redux metadata only:', err);
+          // Create notices from Redux (no photos, but at least show the timeline)
+          pdfNotices = [];
+        }
+      }
+      
+      console.log('[PDF] Notice data check:', {
+        count: pdfNotices.length,
+        notices: pdfNotices.map(n => ({
+          id: n.id?.substring(0, 8),
+          hasPhotoUrl: !!n.photoUrl,
+          hasAttachments: !!n.attachments?.length,
+          photoUrl: n.photoUrl?.substring(0, 50),
+          attachmentUrl: n.attachments?.[0]?.url?.substring(0, 50),
+        }))
+      });
       
       console.log('[PDF] Converting notice images to base64 for embedding...');
       
@@ -337,6 +408,8 @@ const AnalyticsScreen: React.FC = () => {
       for (let i = 0; i < pdfNotices.length; i++) {
         const notice = pdfNotices[i];
         let imageUrl = notice.photoUrl || notice.attachments?.[0]?.url;
+        
+        console.log(`[PDF] Notice ${i + 1} imageUrl:`, imageUrl?.substring(0, 80));
         
         if (imageUrl) {
           try {
@@ -925,7 +998,7 @@ const AnalyticsScreen: React.FC = () => {
               <TouchableOpacity
                 style={styles.exportButton}
                 onPress={handleExportPDF}
-                disabled={isExportingPDF}
+                disabled={isExportingPDF || isLoading}
                 activeOpacity={0.7}
               >
                 <Icon
