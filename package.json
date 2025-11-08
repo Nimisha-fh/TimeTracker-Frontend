@@ -4,6 +4,7 @@
   "main": "index.ts",
   "scripts": {
     "start": "npx expo start --port 8082",
+    "start:tunnel": "npx expo start --tunnel --port 8082",
     "start:dev": "npx expo start --port 8082",
     "start:clear": "npx expo start --port 8082 --clear",
     "android": "npx expo start --android --port 8082",
