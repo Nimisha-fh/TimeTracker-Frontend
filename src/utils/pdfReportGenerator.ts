@@ -83,6 +83,101 @@ interface PDFReportOptions {
 const CUSTOM_PDF_PATH = __DEV__ ? undefined : undefined; // Set to your desired path if needed
 
 /**
+ * ✅ FIX: Download image and convert to base64 for fast PDF generation
+ * This eliminates network calls during PDF rendering
+ */
+const downloadAndConvertToBase64 = async (imageUrl: string): Promise<string | null> => {
+  try {
+    console.log('📥 Downloading image for PDF:', imageUrl);
+    
+    // Get auth token for authenticated requests
+    const token = await secureTokenStorage.getAccessToken();
+    
+    // Download the image as base64
+    const downloadResult = await FileSystem.downloadAsync(
+      imageUrl,
+      FileSystem.cacheDirectory + `temp_pdf_image_${Date.now()}.jpg`,
+      {
+        headers: token ? {
+          'Authorization': `Bearer ${token}`
+        } : {}
+      }
+    );
+    
+    if (downloadResult.status !== 200) {
+      console.warn('❌ Failed to download image:', downloadResult.status);
+      return null;
+    }
+    
+    // Read as base64
+    const base64 = await FileSystem.readAsStringAsync(downloadResult.uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    
+    // Clean up temp file
+    try {
+      await FileSystem.deleteAsync(downloadResult.uri, { idempotent: true });
+    } catch (cleanupError) {
+      console.warn('⚠️ Could not delete temp file:', cleanupError);
+    }
+    
+    console.log('✅ Image converted to base64 (length:', base64.length, ')');
+    return `data:image/jpeg;base64,${base64}`;
+  } catch (error) {
+    console.error('❌ Error converting image to base64:', error);
+    return null;
+  }
+};
+
+/**
+ * ✅ FIX: Pre-download and convert all photos to base64
+ * Parallel download for maximum speed!
+ * Handles both notice photos and activity photos
+ */
+const preprocessAllPhotos = async (
+  notices: Notice[], 
+  activities: any[]
+): Promise<Map<string, string>> => {
+  const photoMap = new Map<string, string>();
+  
+  // Collect all unique photo URLs from notices
+  const noticePhotoUrls = notices
+    .map(notice => notice.photoUrl || (notice.attachments && notice.attachments.length > 0 ? notice.attachments[0].url : null))
+    .filter(url => url !== null) as string[];
+  
+  // Collect all unique photo URLs from activities
+  const activityPhotoUrls = activities
+    .flatMap(activity => activity.photos || [])
+    .filter(url => url !== null && url !== undefined) as string[];
+  
+  // Combine and deduplicate
+  const allPhotoUrls = [...noticePhotoUrls, ...activityPhotoUrls];
+  const uniqueUrls = [...new Set(allPhotoUrls)];
+  
+  if (uniqueUrls.length === 0) {
+    console.log('📷 No photos to download for PDF');
+    return photoMap;
+  }
+  
+  console.log(`📷 Downloading ${uniqueUrls.length} unique photos for PDF (parallel)...`);
+  const startTime = Date.now();
+  
+  // Download all photos in parallel for maximum speed!
+  const downloadPromises = uniqueUrls.map(async (url) => {
+    const base64 = await downloadAndConvertToBase64(url);
+    if (base64) {
+      photoMap.set(url, base64);
+    }
+  });
+  
+  await Promise.all(downloadPromises);
+  
+  const duration = Date.now() - startTime;
+  console.log(`✅ Successfully converted ${photoMap.size}/${uniqueUrls.length} photos to base64 in ${duration}ms`);
+  return photoMap;
+};
+
+/**
  * Generate SVG Pie Chart with enhanced styling
  */
 const generatePieChart = (stats: ActivityStats[], size: number): string => {
@@ -1164,7 +1259,8 @@ const generateReportHTML = (
   username?: string,
   logisticsKPIs?: any,
   notices?: Notice[],
-  reduxNotices?: ReduxNotice[]
+  reduxNotices?: ReduxNotice[],
+  photoMap?: Map<string, string> // ✅ FIX: Base64 photo map for fast rendering
 ): string => {
   const date = dayLogs.date;
   const workday = dayLogs.workday;
@@ -2211,18 +2307,20 @@ const generateReportHTML = (
           const idx = event.idx;
           const duration = event.duration;
           
-          // Generate images HTML if photos exist
+          // ✅ FIX: Generate images HTML with base64 for fast rendering
           const imagesHTML = activity.photos && activity.photos.length > 0 ? `
             <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #e0e0e0;">
               <div style="font-size: 9pt; font-weight: bold; color: #FF6B35; margin-bottom: 8px;">
                 📸 Photos (${activity.photos.length})
               </div>
               <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-                ${activity.photos.map((photoUrl, photoIdx) => `
+                ${activity.photos.map((photoUrl, photoIdx) => {
+                  const photoSrc = photoMap && photoMap.has(photoUrl) ? photoMap.get(photoUrl) : photoUrl;
+                  return `
                   <div style="position: relative; width: 100px; height: 100px; border: 2px solid #FF6B35; border-radius: 4px; overflow: hidden;">
-                    <img src="${photoUrl}" alt="Photo ${photoIdx + 1}" style="width: 100%; height: 100%; object-fit: cover;" />
+                    <img src="${photoSrc}" alt="Photo ${photoIdx + 1}" style="width: 100%; height: 100%; object-fit: cover;" />
                   </div>
-                `).join('')}
+                `;}).join('')}
               </div>
             </div>
           ` : '';
@@ -2260,8 +2358,9 @@ const generateReportHTML = (
           const activityName = reduxData ? reduxData.activityName : 'Unknown Activity';
           const displayTime = epochToBerlinTimeWithSeconds(event.timestamp);
           
-          // Get photo URL safely
+          // ✅ FIX: Get photo URL and convert to base64 if available
           const photoUrl = notice.photoUrl || (notice.attachments && notice.attachments.length > 0 ? notice.attachments[0].url : null);
+          const photoSrc = photoUrl && photoMap && photoMap.has(photoUrl) ? photoMap.get(photoUrl) : photoUrl;
           
           return `
             <div style="margin-bottom: 12px; padding: 12px; background: linear-gradient(to right, #9C27B0 4px, #F3E5F5 4px); border-radius: 6px;">
@@ -2275,9 +2374,9 @@ const generateReportHTML = (
                     🕐 ${displayTime} • 👤 ${notice.author?.fullName || notice.author?.username || 'User'}
                   </div>
                   
-                  ${photoUrl ? `
+                  ${photoSrc ? `
                     <div style="margin-top: 10px;">
-                      <img src="${photoUrl}" 
+                      <img src="${photoSrc}" 
                            style="max-width: 100%; max-height: 300px; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);" 
                            alt="Notice photo" />
                     </div>
@@ -2492,6 +2591,23 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
     console.log('📄 [PDF GENERATION] Calculating logistics KPIs...');
     const logisticsKPIs = calculateLogisticsKPIs(dayLogs, bufferAnalysis, stats, statisticalAnalysis);
 
+    // ✅ FIX: Pre-download and convert all photos to base64 for fast PDF generation!
+    console.log('📷 [PDF GENERATION] Pre-processing all photos...');
+    let photoMap: Map<string, string> | undefined;
+    const hasPhotos = (notices && notices.length > 0) || (dayLogs.activities && dayLogs.activities.some(a => a.photos && a.photos.length > 0));
+    
+    if (hasPhotos) {
+      try {
+        const startTime = Date.now();
+        photoMap = await preprocessAllPhotos(notices || [], dayLogs.activities || []);
+        const duration = Date.now() - startTime;
+        console.log(`✅ [PDF GENERATION] ${photoMap.size} photos converted to base64 in ${duration}ms`);
+      } catch (photoError) {
+        console.error('❌ [PDF GENERATION] Error preprocessing photos:', photoError);
+        photoMap = new Map(); // Empty map, will fall back to URLs
+      }
+    }
+    
     console.log('📄 [PDF GENERATION] Generating HTML...');
     console.log('📄 [PDF GENERATION] Notices to include:', notices?.length || 0);
     if (notices && notices.length > 0) {
@@ -2506,6 +2622,7 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
           attachmentsCount: notice.attachments?.length || 0,
           firstAttachmentUrl: notice.attachments?.[0]?.url,
           mediaIds: notice.mediaIds,
+          hasBase64: photoMap && photoMap.has(notice.photoUrl || notice.attachments?.[0]?.url || ''),
         });
       });
     }
@@ -2521,7 +2638,8 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
       username,
       logisticsKPIs,
       notices,
-      reduxNotices
+      reduxNotices,
+      photoMap // ✅ FIX: Pass base64 photo map
     );
 
     if (!html || html.trim().length === 0) {
