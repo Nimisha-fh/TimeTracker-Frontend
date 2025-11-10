@@ -16,6 +16,7 @@ import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, WHITE, LIGHT_GRAY } from '@/con
 import { epochToBerlinDateTime, validateAndConvertTimestamp } from '@/utils/timeUtils';
 import { getUploadsService } from '@/services/Uploads';
 import { getPhotoDatabaseService } from '@/services/PhotoDatabase';
+import { getActiveBackendUrl } from '../../backend-config';
 
 // Simple toast function
 const showToast = (message: string) => {
@@ -180,8 +181,13 @@ const ActivityRequirementsModal: React.FC<ActivityRequirementsModalProps> = ({
       
       console.log('📤 Calling /uploads/photo API...');
       
+      // ✅ FIX: Use dynamic backend URL from configuration (supports ngrok, hotspot, local IP)
+      const backendUrl = getActiveBackendUrl();
+      const uploadUrl = `${backendUrl}/uploads/photo`;
+      console.log('📤 Upload URL:', uploadUrl);
+      
       // Call API
-      const response = await fetch('http://192.168.178.157:8000/uploads/photo', {
+      const response = await fetch(uploadUrl, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`
