@@ -18,7 +18,7 @@ export const BACKEND_CONFIG = {
   // OPTION 4: Ngrok Tunnel (for temporary public access)
   // Run: ngrok http 8000
   // Then paste the URL here (e.g., 'https://abc123.ngrok.io')
-  NGROK_URL: null as string | null,
+  NGROK_URL: 'https://beaconless-nonexhortative-reda.ngrok-free.dev',
   
   // OPTION 5: Use mock data (for testing without backend)
   USE_MOCK: false,
