@@ -38,6 +38,7 @@ import { calculateBufferTime, calculateEnhancedBufferTime, EnhancedWorkdaySummar
 import { generateActivityPDFReport } from "@/utils/pdfReportGenerator";
 import { useAppSelector } from "@/store/hooks";
 import { getNoticesService } from "@/services/notices";
+import { secureTokenStorage } from "@/utils/secureStorage";
 
 /**
  * Helper function to detect if an activity is auto-started
@@ -144,6 +145,19 @@ const AnalyticsScreen: React.FC = () => {
       let fetchedNotices = [];
       
       try {
+        // ✅ FIX: Check if user is authenticated before fetching notices
+        if (!user || !user.id) {
+          console.warn('[NOTICE FETCH] User not authenticated, skipping backend fetch');
+          throw new Error('User not authenticated');
+        }
+        
+        // ✅ FIX: Verify token exists before making request
+        const token = await secureTokenStorage.getAccessToken();
+        if (!token) {
+          console.warn('[NOTICE FETCH] No access token found, skipping backend fetch');
+          throw new Error('No access token');
+        }
+        
         const noticesResponse = await noticesService.getNotices({
           date: selectedDate,
           scope: 'mine', // ✅ CRITICAL: Only fetch current user's notices, not all users!
@@ -359,6 +373,18 @@ const AnalyticsScreen: React.FC = () => {
         // State is empty, fetch notices directly
         console.log('[PDF] Notices state empty, fetching fresh data...');
         try {
+          // ✅ FIX: Check authentication before fetching
+          if (!user || !user.id) {
+            console.warn('[PDF] User not authenticated, skipping notice fetch');
+            throw new Error('User not authenticated');
+          }
+          
+          const token = await secureTokenStorage.getAccessToken();
+          if (!token) {
+            console.warn('[PDF] No access token, skipping notice fetch');
+            throw new Error('No access token');
+          }
+          
           const noticesService = getNoticesService();
           const noticesResponse = await noticesService.getNotices({
             date: selectedDate,
