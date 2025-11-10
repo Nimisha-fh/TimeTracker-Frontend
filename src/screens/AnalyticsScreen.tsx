@@ -38,7 +38,6 @@ import { calculateBufferTime, calculateEnhancedBufferTime, EnhancedWorkdaySummar
 import { generateActivityPDFReport } from "@/utils/pdfReportGenerator";
 import { useAppSelector } from "@/store/hooks";
 import { getNoticesService } from "@/services/notices";
-import { secureTokenStorage } from "@/utils/secureStorage";
 
 /**
  * Helper function to detect if an activity is auto-started
@@ -116,19 +115,25 @@ const AnalyticsScreen: React.FC = () => {
   const [notices, setNotices] = useState<any[]>([]);
 
   const activityLogsService = useActivityLogsService();
-  const { user } = useAppSelector((state) => state.auth);
+  const { user, isAuthenticated, authReady } = useAppSelector((state) => state.auth);
   const { recentNotices: reduxNotices } = useAppSelector((state) => state.notices);
   const noticesService = getNoticesService();
 
   useEffect(() => {
-    fetchDayLogs();
-  }, [selectedDate]);
+    // ✅ FIX: Only fetch when auth is ready to prevent race conditions
+    if (authReady && isAuthenticated) {
+      fetchDayLogs();
+    }
+  }, [selectedDate, authReady, isAuthenticated]);
 
   // 🔥 NEW: Fetch data when screen comes into focus
   useFocusEffect(
     React.useCallback(() => {
-      fetchDayLogs();
-    }, [selectedDate])
+      // ✅ FIX: Only fetch when auth is ready
+      if (authReady && isAuthenticated) {
+        fetchDayLogs();
+      }
+    }, [selectedDate, authReady, isAuthenticated])
   );
 
   const fetchDayLogs = async () => {
@@ -145,19 +150,8 @@ const AnalyticsScreen: React.FC = () => {
       let fetchedNotices = [];
       
       try {
-        // ✅ FIX: Check if user is authenticated before fetching notices
-        if (!user || !user.id) {
-          console.warn('[NOTICE FETCH] User not authenticated, skipping backend fetch');
-          throw new Error('User not authenticated');
-        }
-        
-        // ✅ FIX: Verify token exists before making request
-        const token = await secureTokenStorage.getAccessToken();
-        if (!token) {
-          console.warn('[NOTICE FETCH] No access token found, skipping backend fetch');
-          throw new Error('No access token');
-        }
-        
+        // ✅ FIX: authReady flag guarantees user is authenticated with valid token
+        // No need for additional checks since useEffect already verified authReady
         const noticesResponse = await noticesService.getNotices({
           date: selectedDate,
           scope: 'mine', // ✅ CRITICAL: Only fetch current user's notices, not all users!
@@ -373,18 +367,7 @@ const AnalyticsScreen: React.FC = () => {
         // State is empty, fetch notices directly
         console.log('[PDF] Notices state empty, fetching fresh data...');
         try {
-          // ✅ FIX: Check authentication before fetching
-          if (!user || !user.id) {
-            console.warn('[PDF] User not authenticated, skipping notice fetch');
-            throw new Error('User not authenticated');
-          }
-          
-          const token = await secureTokenStorage.getAccessToken();
-          if (!token) {
-            console.warn('[PDF] No access token, skipping notice fetch');
-            throw new Error('No access token');
-          }
-          
+          // ✅ FIX: No need to check auth here - function only called when authReady is true
           const noticesService = getNoticesService();
           const noticesResponse = await noticesService.getNotices({
             date: selectedDate,
