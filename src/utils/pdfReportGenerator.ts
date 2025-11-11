@@ -93,19 +93,28 @@ const downloadAndConvertToBase64 = async (imageUrl: string): Promise<string | nu
     // Get auth token for authenticated requests
     const token = await secureTokenStorage.getAccessToken();
     
-    // Download the image as base64
-    const downloadResult = await FileSystem.downloadAsync(
-      imageUrl,
-      FileSystem.cacheDirectory + `temp_pdf_image_${Date.now()}.jpg`,
-      {
-        headers: token ? {
-          'Authorization': `Bearer ${token}`
-        } : {}
-      }
-    );
+    // Create unique temp file name
+    const tempFileName = `temp_pdf_image_${Date.now()}_${Math.random().toString(36).substring(7)}.jpg`;
+    const tempFilePath = FileSystem.cacheDirectory + tempFileName;
+    
+    // Download the image with timeout
+    const downloadResult = await Promise.race([
+      FileSystem.downloadAsync(
+        imageUrl,
+        tempFilePath,
+        {
+          headers: token ? {
+            'Authorization': `Bearer ${token}`
+          } : {}
+        }
+      ),
+      new Promise((_, reject) => 
+        setTimeout(() => reject(new Error('Download timeout')), 10000) // 10 second timeout
+      )
+    ]) as FileSystem.FileSystemDownloadResult;
     
     if (downloadResult.status !== 200) {
-      console.warn('❌ Failed to download image:', downloadResult.status);
+      console.warn(`❌ Failed to download image (status ${downloadResult.status}):`, imageUrl);
       return null;
     }
     
@@ -121,11 +130,11 @@ const downloadAndConvertToBase64 = async (imageUrl: string): Promise<string | nu
       console.warn('⚠️ Could not delete temp file:', cleanupError);
     }
     
-    console.log('✅ Image converted to base64 (length:', base64.length, ')');
+    console.log(`✅ Image converted to base64 (${base64.length} chars)`);
     return `data:image/jpeg;base64,${base64}`;
-  } catch (error) {
-    console.error('❌ Error converting image to base64:', error);
-    return null;
+  } catch (error: any) {
+    console.warn(`⚠️ Could not convert image to base64 (will use URL instead):`, error.message);
+    return null; // Return null, will fall back to URL
   }
 };
 
@@ -163,17 +172,33 @@ const preprocessAllPhotos = async (
   const startTime = Date.now();
   
   // Download all photos in parallel for maximum speed!
+  // Use Promise.allSettled to continue even if some downloads fail
   const downloadPromises = uniqueUrls.map(async (url) => {
-    const base64 = await downloadAndConvertToBase64(url);
-    if (base64) {
-      photoMap.set(url, base64);
+    try {
+      const base64 = await downloadAndConvertToBase64(url);
+      if (base64) {
+        photoMap.set(url, base64);
+        return { success: true, url };
+      }
+      return { success: false, url, reason: 'Conversion returned null' };
+    } catch (error: any) {
+      console.warn(`⚠️ Failed to process image ${url}:`, error.message);
+      return { success: false, url, reason: error.message };
     }
   });
   
-  await Promise.all(downloadPromises);
+  const results = await Promise.allSettled(downloadPromises);
   
   const duration = Date.now() - startTime;
-  console.log(`✅ Successfully converted ${photoMap.size}/${uniqueUrls.length} photos to base64 in ${duration}ms`);
+  const successCount = photoMap.size;
+  const failCount = uniqueUrls.length - successCount;
+  
+  console.log(`📷 Photo conversion complete in ${duration}ms:`);
+  console.log(`  ✅ Converted to base64: ${successCount}/${uniqueUrls.length}`);
+  if (failCount > 0) {
+    console.log(`  ⚠️ Using URLs (fallback): ${failCount}/${uniqueUrls.length}`);
+  }
+  
   return photoMap;
 };
 
@@ -2607,7 +2632,7 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
 
     // ✅ FIX: Pre-download and convert all photos to base64 for fast PDF generation!
     console.log('📷 [PDF GENERATION] Pre-processing all photos...');
-    let photoMap: Map<string, string> | undefined;
+    let photoMap: Map<string, string> = new Map(); // Always initialize
     const hasPhotos = (notices && notices.length > 0) || (dayLogs.activities && dayLogs.activities.some(a => a.photos && a.photos.length > 0));
     
     if (hasPhotos) {
@@ -2615,11 +2640,17 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
         const startTime = Date.now();
         photoMap = await preprocessAllPhotos(notices || [], dayLogs.activities || []);
         const duration = Date.now() - startTime;
-        console.log(`✅ [PDF GENERATION] ${photoMap.size} photos converted to base64 in ${duration}ms`);
-      } catch (photoError) {
-        console.error('❌ [PDF GENERATION] Error preprocessing photos:', photoError);
-        photoMap = new Map(); // Empty map, will fall back to URLs
+        console.log(`✅ [PDF GENERATION] Photo preprocessing completed in ${duration}ms`);
+        console.log(`  📷 Base64: ${photoMap.size} photos`);
+        console.log(`  🌐 URLs: ${(notices || []).length + (dayLogs.activities || []).flatMap(a => a.photos || []).length - photoMap.size} photos (fallback)`);
+      } catch (photoError: any) {
+        console.warn('⚠️ [PDF GENERATION] Photo preprocessing had errors, using URLs instead');
+        console.warn('   Error:', photoError.message);
+        // Continue with empty map - PDF will use URLs instead
+        photoMap = new Map();
       }
+    } else {
+      console.log('📷 [PDF GENERATION] No photos to process');
     }
     
     console.log('📄 [PDF GENERATION] Generating HTML...');
