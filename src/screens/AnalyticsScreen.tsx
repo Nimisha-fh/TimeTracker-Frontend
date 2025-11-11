@@ -245,9 +245,15 @@ const AnalyticsScreen: React.FC = () => {
         console.log('═══════════════════════════════════════════════════');
         console.log(`📸 [NOTICE FILTER SUMMARY]`);
         console.log(`   Backend returned: ${backendNotices.length} notices (entire day)`);
+        console.log(`   Redux notices: ${reduxNotices.length}`);
         console.log(`   Filtered to: ${fetchedNotices.length} notices (current workday session ONLY)`);
         console.log(`   Workday: ${new Date(workdayStartTs!).toLocaleTimeString()} → ${new Date(workdayEndTs!).toLocaleTimeString()}`);
         console.log(`   Excluded: ${backendNotices.length - fetchedNotices.length} notices (before/after session)`);
+        if (fetchedNotices.length === 0 && backendNotices.length > 0) {
+          console.warn('⚠️ [NOTICE PROBLEM] Notices exist but ALL were filtered out!');
+          console.warn('   Check: Are notice timestamps OUTSIDE workday window?');
+          console.warn('   Redux notices:', reduxNotices.map(n => ({ id: n.id, clickTime: new Date(n.clickTime).toISOString() })));
+        }
         console.log('═══════════════════════════════════════════════════');
         
       } catch (err) {
