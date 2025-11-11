@@ -224,14 +224,21 @@ const generatePieChart = (stats: ActivityStats[], size: number): string => {
     const startAngle = currentAngle;
     const endAngle = currentAngle + angle;
     
-    // Calculate arc path
-    const startX = center + radius * Math.cos((startAngle - 90) * Math.PI / 180);
-    const startY = center + radius * Math.sin((startAngle - 90) * Math.PI / 180);
-    const endX = center + radius * Math.cos((endAngle - 90) * Math.PI / 180);
-    const endY = center + radius * Math.sin((endAngle - 90) * Math.PI / 180);
-    const largeArc = angle > 180 ? 1 : 0;
-    
-    const path = `M ${center} ${center} L ${startX} ${startY} A ${radius} ${radius} 0 ${largeArc} 1 ${endX} ${endY} Z`;
+    // ✅ FIX: Handle 100% case (full circle) - SVG arc can't draw 360° properly
+    let path;
+    if (percentage >= 99.9) {
+      // Draw a full circle instead of an arc for 100% case
+      path = `M ${center} ${center} m -${radius}, 0 a ${radius},${radius} 0 1,0 ${radius * 2},0 a ${radius},${radius} 0 1,0 -${radius * 2},0`;
+    } else {
+      // Normal arc path for partial segments
+      const startX = center + radius * Math.cos((startAngle - 90) * Math.PI / 180);
+      const startY = center + radius * Math.sin((startAngle - 90) * Math.PI / 180);
+      const endX = center + radius * Math.cos((endAngle - 90) * Math.PI / 180);
+      const endY = center + radius * Math.sin((endAngle - 90) * Math.PI / 180);
+      const largeArc = angle > 180 ? 1 : 0;
+      
+      path = `M ${center} ${center} L ${startX} ${startY} A ${radius} ${radius} 0 ${largeArc} 1 ${endX} ${endY} Z`;
+    }
     
     currentAngle += angle;
     
@@ -242,6 +249,7 @@ const generatePieChart = (stats: ActivityStats[], size: number): string => {
       percentage: percentage.toFixed(1),
       totalSeconds: stat.totalSeconds,
       rank: sortedStats.findIndex(s => s.name === stat.name) + 1, // Add rank for legend
+      isFull: percentage >= 99.9, // Flag for styling
     };
   });
   
@@ -270,10 +278,16 @@ const generatePieChart = (stats: ActivityStats[], size: number): string => {
       <svg width="${size}" height="${size}" style="max-width: 100%;">
         ${segments.map(seg => `
           <path d="${seg.path}" fill="${seg.color}" stroke="#fff" stroke-width="3"/>
-          <text x="${center}" y="${center}" text-anchor="middle" font-size="12pt" font-weight="bold" fill="#333">
-            ${seg.percentage}%
-          </text>
         `).join('')}
+        <!-- Center text (outside map for single display) -->
+        ${segments.length === 1 ? `
+          <text x="${center}" y="${center - 5}" text-anchor="middle" font-size="14pt" font-weight="bold" fill="#fff">
+            ${segments[0].name}
+          </text>
+          <text x="${center}" y="${center + 15}" text-anchor="middle" font-size="12pt" font-weight="bold" fill="#fff">
+            ${segments[0].percentage}%
+          </text>
+        ` : ''}
       </svg>
       <div style="margin-top: 20px; text-align: left; display: inline-block;">
         ${legendItems}
