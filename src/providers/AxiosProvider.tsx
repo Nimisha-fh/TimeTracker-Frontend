@@ -55,6 +55,9 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
   
   // 🔥 NEW: API call tracking for dev diagnostics
   const [apiCalls, setApiCalls] = useState<Array<{method: string, url: string, status: number, timestamp: number}>>([]);
+  
+  // ✅ FIX: Token refresh queue to prevent race conditions
+  const refreshTokenPromiseRef = React.useRef<Promise<string> | null>(null);
 
   // Create axios instance
   const axiosInstance = axios.create({
@@ -208,42 +211,65 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
               return Promise.reject(error);
             }
 
-            console.log("Access token expired, attempting refresh...");
-            
-            // Get refresh token
-            const refreshToken = await secureTokenStorage.getRefreshToken();
-            if (!refreshToken) {
-              console.log("No refresh token available, logging out user");
-              dispatch(logout());
-              return Promise.reject(error);
-            }
-
-            // Attempt to refresh the token
-            const refreshResponse = await axiosInstance.post("/auth/refresh", {
-              refresh_token: refreshToken,
-            });
-
-            if (refreshResponse.data.success && refreshResponse.data.data?.access_token) {
-              const newAccessToken = refreshResponse.data.data.access_token;
+            // ✅ FIX: Use refresh queue to prevent concurrent refresh attempts
+            if (!refreshTokenPromiseRef.current) {
+              console.log("Access token expired, starting token refresh...");
               
-              // Store new access token
-              await secureTokenStorage.setAccessToken(newAccessToken);
-              
-              // Update the original request with new token
-              if (originalRequest.headers) {
-                originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
-              }
+              // Create the refresh promise
+              refreshTokenPromiseRef.current = (async () => {
+                try {
+                  // Get refresh token
+                  const refreshToken = await secureTokenStorage.getRefreshToken();
+                  if (!refreshToken) {
+                    throw new Error("No refresh token available");
+                  }
 
-              console.log("Token refreshed successfully, retrying original request");
-              
-              // Retry the original request with new token
-              return axiosInstance(originalRequest);
+                  // Attempt to refresh the token
+                  const refreshResponse = await axiosInstance.post("/auth/refresh", {
+                    refresh_token: refreshToken,
+                  });
+                  
+                  const newAccessToken = refreshResponse.data?.data?.access_token || refreshResponse.data?.access_token;
+                  if (!newAccessToken) {
+                    throw new Error("No access token in refresh response");
+                  }
+                  
+                  // Store the new token
+                  await secureTokenStorage.setAccessToken(newAccessToken);
+                  console.log("✅ Token refreshed successfully");
+                  
+                  return newAccessToken;
+                } catch (refreshError) {
+                  console.error("Token refresh failed:", refreshError);
+                  throw refreshError;
+                } finally {
+                  // Clear the promise ref after refresh completes (success or failure)
+                  refreshTokenPromiseRef.current = null;
+                }
+              })();
             } else {
+              console.log("⏳ Token refresh already in progress, waiting...");
+            }
+            
+            // Wait for the refresh to complete (all concurrent requests wait here)
+            const newAccessToken = await refreshTokenPromiseRef.current;
+            
+            if (!newAccessToken) {
               if (__DEV__) console.log("🔍 [DEV] Token refresh failed → logout util called");
               await clearSession();
               dispatch(logout());
               return Promise.reject(error);
             }
+            
+            // Update the original request with new token
+            if (originalRequest.headers) {
+              originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+            }
+
+            console.log("✅ Token refreshed, retrying original request:", originalRequest.url);
+            
+            // Retry the original request with new token
+            return axiosInstance(originalRequest);
           } catch (refreshError) {
             if (__DEV__) console.error("🔍 [DEV] Token refresh error → logout util called:", refreshError);
             await clearSession();
