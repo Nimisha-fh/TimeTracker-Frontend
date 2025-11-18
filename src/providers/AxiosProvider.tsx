@@ -65,6 +65,8 @@ export const AxiosProvider: React.FC<AxiosProviderProps> = ({ children }) => {
     timeout: 30000, // 30 seconds - increased for file uploads
     headers: {
       "Content-Type": "application/json",
+      // ✅ FIX: Bypass ngrok browser warning page for API calls
+      "ngrok-skip-browser-warning": "true",
     },
   });
 
