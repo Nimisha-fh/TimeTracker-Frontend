@@ -14,6 +14,7 @@ import MainAppScreen from "../screens/MainAppScreen";
 import TrackingScreen from "../screens/TrackingScreen";
 import AnalyticsScreen from "../screens/AnalyticsScreen";
 import SimpleTestScreen from "../screens/SimpleTestScreen";
+import IndoorNavigationScreen from "../screens/IndoorNavigationScreen";
 
 const Tab = createBottomTabNavigator<BottomTabParamList>();
 
@@ -35,6 +36,8 @@ const BottomTabNavigator: React.FC = () => {
             iconName = focused ? "timer" : "timer-outline";
           } else if (route.name === "Analytics") {
             iconName = focused ? "bar-chart" : "bar-chart-outline";
+          } else if (route.name === "IndoorNav") {
+            iconName = focused ? "navigate" : "navigate-outline";
           } else if (route.name === "Settings") {
             iconName = focused ? "settings" : "settings-outline";
           } else {
@@ -89,6 +92,13 @@ const BottomTabNavigator: React.FC = () => {
         component={AnalyticsScreen}
         options={{
           title: "Analytics",
+        }}
+      />
+      <Tab.Screen
+        name="IndoorNav"
+        component={IndoorNavigationScreen}
+        options={{
+          title: "Indoor Nav",
         }}
       />
       <Tab.Screen

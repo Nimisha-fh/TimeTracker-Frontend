@@ -3,6 +3,7 @@ import { createStackNavigator } from "@react-navigation/stack";
 import { MainStackParamList } from "./types";
 import BottomTabNavigator from "./BottomTabNavigator";
 import NoticeComposeScreen from "@/screens/NoticeComposeScreen";
+import MapCreationScreen from "@/screens/MapCreationScreen";
 import {
   PRIMARY_ORANGE,
   DARK_GRAY,
@@ -40,6 +41,14 @@ const MainNavigator: React.FC = () => {
         options={{
           headerShown: true,
           title: 'New Notice',
+        }}
+      />
+      <Stack.Screen
+        name="MapCreation"
+        component={MapCreationScreen}
+        options={{
+          headerShown: true,
+          title: 'Create Indoor Map',
         }}
       />
     </Stack.Navigator>

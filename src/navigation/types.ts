@@ -18,11 +18,14 @@ export type MainStackParamList = {
   Settings: undefined;
   Tracking: undefined;
   History: undefined;
+  MapCreation: undefined;
+  MapEdit: { mapId: string } | undefined;
 };
 
 export type BottomTabParamList = {
   Activity: undefined;
   Tracking: undefined;
   Analytics: undefined;
+  IndoorNav: undefined;
   Settings: undefined;
 };

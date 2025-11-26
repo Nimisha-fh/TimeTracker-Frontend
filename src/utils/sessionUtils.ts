@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { secureTokenStorage } from './secureStorage';
 import { getSharedTimerService } from '@/services/SharedTimer';
+import { getIndoorNavigationService } from '@/services/IndoorNavigationService';
 
 /**
  * Session management utilities for logout and refresh operations
@@ -21,9 +22,14 @@ export const clearSession = async (): Promise<void> => {
   try {
     if (__DEV__) console.log('🔍 [DEV] Clearing complete session...');
     
-    // 🔥 STEP 1: Stop background tracking (flush queue → stop bg/fg), even if feature flag is OFF
-    // Note: Background tracking service was removed, no action needed
-    if (__DEV__) console.log('🔍 [DEV] Background tracking stop skipped (feature removed)');
+    // 🔥 STEP 1: Stop indoor navigation tracking
+    try {
+      const indoorNavService = getIndoorNavigationService();
+      await indoorNavService.stopTracking();
+      if (__DEV__) console.log('🔍 [DEV] Indoor navigation tracking stopped');
+    } catch (error) {
+      if (__DEV__) console.error('🔍 [DEV] Error stopping indoor navigation:', error);
+    }
     
     // 🔥 STEP 2: Stop shared workday timer and clear in-memory workday state
     const sharedTimerService = getSharedTimerService();

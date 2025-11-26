@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { getProfile, logout } from '@/store/slices/authSlice';
 import { clearSession, hardRefresh } from '@/utils/sessionUtils';
+import { fetchMaps } from '@/store/slices/indoorNavigationSlice';
 import { PRIMARY_ORANGE, DARK_GRAY, MEDIUM_GRAY, WHITE, LIGHT_GRAY } from '@/constants/colors';
 import { horizontalScale, verticalScale, moderateScale } from '@/utils/scaleUtils';
 
@@ -11,7 +13,9 @@ const SimpleTestScreen: React.FC = () => {
   console.log('🔧 [SIMPLE_TEST] SimpleTestScreen component rendered successfully!');
   
   const dispatch = useAppDispatch();
+  const navigation = useNavigation<any>();
   const { user, loading } = useAppSelector((state) => state.auth);
+  const { availableMaps } = useAppSelector((state) => state.indoorNavigation);
 
 
 
@@ -60,6 +64,52 @@ const SimpleTestScreen: React.FC = () => {
     );
   };
 
+  const handleCreateIndoorMap = () => {
+    console.log('🗺️ [SETTINGS] Create Indoor Map pressed');
+    navigation.navigate('MapCreation');
+  };
+
+  const handleEditIndoorMap = async () => {
+    console.log('🗺️ [SETTINGS] Edit Indoor Map pressed');
+    try {
+      // Fetch available maps
+      await dispatch(fetchMaps()).unwrap();
+      
+      if (availableMaps.length === 0) {
+        Alert.alert(
+          "No Maps",
+          "You don't have any maps yet. Please create a map first.",
+          [{ text: "OK" }]
+        );
+        return;
+      }
+
+      // Show map selection dialog
+      const mapOptions = availableMaps.map(map => map.name);
+      mapOptions.push('Cancel');
+
+      Alert.alert(
+        "Select Map to Edit",
+        "Choose a map to edit:",
+        mapOptions.map((name, index) => ({
+          text: name,
+          onPress: index < availableMaps.length ? () => {
+            // TODO: Navigate to MapEditScreen when implemented
+            Alert.alert(
+              "Edit Map",
+              `Map editing screen will be implemented. Selected map: ${name}`,
+              [{ text: "OK" }]
+            );
+          } : undefined,
+          style: index === mapOptions.length - 1 ? 'cancel' : 'default',
+        }))
+      );
+    } catch (error) {
+      console.error('Failed to fetch maps:', error);
+      Alert.alert("Error", "Failed to load maps. Please try again.");
+    }
+  };
+
     return (
     <SafeAreaView style={styles.container}>
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
@@ -105,6 +155,26 @@ const SimpleTestScreen: React.FC = () => {
                 <Text style={styles.infoLabel}>Last Login:</Text>
                 <Text style={styles.infoValue}>Today, 2:30 PM</Text>
               </View>
+            </View>
+          </View>
+
+          {/* Indoor Navigation Section */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>🗺️ Indoor Navigation</Text>
+            <View style={styles.buttonWrapper}>
+              <TouchableOpacity 
+                style={[styles.actionButton, styles.indoorNavButton]} 
+                onPress={handleCreateIndoorMap}
+              >
+                <Text style={styles.actionButtonText}>➕ Create Indoor Map</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity 
+                style={[styles.actionButton, styles.indoorNavButton]} 
+                onPress={handleEditIndoorMap}
+              >
+                <Text style={styles.actionButtonText}>✏️ Edit Indoor Map</Text>
+              </TouchableOpacity>
             </View>
           </View>
 
@@ -242,10 +312,24 @@ const styles = StyleSheet.create({
     color: DARK_GRAY,
     fontWeight: '500',
   },
+  section: {
+    marginBottom: verticalScale(24),
+  },
+  sectionTitle: {
+    fontSize: moderateScale(18),
+    fontWeight: '600',
+    color: DARK_GRAY,
+    marginBottom: verticalScale(12),
+    paddingHorizontal: horizontalScale(20),
+  },
   buttonWrapper: {
     paddingHorizontal: horizontalScale(20),
     backgroundColor: WHITE,
     marginTop: verticalScale(20),
+  },
+  indoorNavButton: {
+    backgroundColor: '#4CAF50',
+    marginBottom: verticalScale(10),
   },
   actionButton: {
     backgroundColor: PRIMARY_ORANGE,

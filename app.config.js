@@ -15,13 +15,27 @@ module.exports = {
       "**/*"
     ],
     ios: {
-      supportsTablet: true
+      supportsTablet: true,
+      infoPlist: {
+        NSLocationWhenInUseUsageDescription: "TimeTracker needs location access to track your workday activities and indoor navigation using beacons and WiFi.",
+        NSLocationAlwaysUsageDescription: "TimeTracker needs location access to track your workday activities and indoor navigation using beacons and WiFi.",
+        NSBluetoothAlwaysUsageDescription: "TimeTracker needs Bluetooth access to detect beacons for indoor positioning."
+      }
     },
     android: {
+      package: "com.timetracker.app",
       adaptiveIcon: {
         foregroundImage: "./assets/adaptive-icon.png",
         backgroundColor: "#ffffff"
-      }
+      },
+      permissions: [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "BLUETOOTH",
+        "BLUETOOTH_ADMIN",
+        "BLUETOOTH_SCAN",
+        "BLUETOOTH_CONNECT"
+      ]
     },
     web: {
       favicon: "./assets/favicon.png"
@@ -35,6 +49,10 @@ module.exports = {
         portCheckTimeout: 0,
         portCheck: false,
       },
+      // EAS Project ID
+      eas: {
+        projectId: "6380e636-c362-42b6-b43a-ecde7aa14f15"
+      },
     },
     // 🔥 DEVELOPMENT SERVER CONFIGURATION
     developmentClient: {
@@ -44,10 +62,29 @@ module.exports = {
     hostType: 'tunnel',
     // 🔥 PLUGINS CONFIGURATION (only installed plugins)
     plugins: [
+      "expo-dev-client",
+      [
+        "expo-build-properties",
+        {
+          android: {
+            minSdkVersion: 21,
+            compileSdkVersion: 34,
+            targetSdkVersion: 34,
+            gradlePluginVersion: "8.5.2",
+            kotlinVersion: "1.9.24",
+          },
+        },
+      ],
       [
         "expo-image-picker",
         {
           photosPermission: "The app accesses your photos to let you share them with your friends.",
+        },
+      ],
+      [
+        "expo-location",
+        {
+          locationWhenInUsePermission: "Allow TimeTracker to use your location for activity tracking.",
         },
       ],
     ],

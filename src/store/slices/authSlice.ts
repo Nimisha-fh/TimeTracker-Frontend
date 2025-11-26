@@ -206,6 +206,16 @@ export const logout = createAsyncThunk(
   "auth/logout",
   async (_, { rejectWithValue }) => {
     try {
+      // Stop indoor navigation tracking before clearing tokens
+      try {
+        const { getIndoorNavigationService } = await import('@/services/IndoorNavigationService');
+        const indoorNavService = getIndoorNavigationService();
+        await indoorNavService.stopTracking();
+        if (__DEV__) console.log('🔍 [AUTH] Indoor navigation tracking stopped on logout');
+      } catch (error) {
+        if (__DEV__) console.error('🔍 [AUTH] Error stopping indoor navigation:', error);
+      }
+      
       await secureTokenStorage.clearTokens();
       return true;
     } catch (error) {

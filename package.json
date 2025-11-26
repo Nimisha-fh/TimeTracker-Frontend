@@ -18,6 +18,7 @@
     "ensure-port": "node scripts/ensure-port-8082.js"
   },
   "dependencies": {
+    "@expo/config-plugins": "~54.0.1",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-navigation/bottom-tabs": "^7.4.2",
     "@react-navigation/native": "^7.1.14",
@@ -27,6 +28,8 @@
     "@rneui/themed": "^4.0.0-rc.7",
     "axios": "^1.11.0",
     "expo": "^54.0.0",
+    "expo-build-properties": "~1.0.9",
+    "expo-dev-client": "~6.0.18",
     "expo-file-system": "^19.0.17",
     "expo-font": "~14.0.8",
     "expo-image-picker": "~17.0.8",
