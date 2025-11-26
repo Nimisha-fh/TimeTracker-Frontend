@@ -72,6 +72,7 @@ module.exports = {
             targetSdkVersion: 35,
             gradlePluginVersion: "8.5.2",
             kotlinVersion: "2.1.20",
+            ndkVersion: "27.1.12297006",
           },
         },
       ],
