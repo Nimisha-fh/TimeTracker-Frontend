@@ -67,9 +67,9 @@ module.exports = {
         "expo-build-properties",
         {
           android: {
-            minSdkVersion: 21,
-            compileSdkVersion: 34,
-            targetSdkVersion: 34,
+            minSdkVersion: 24,
+            compileSdkVersion: 35,
+            targetSdkVersion: 35,
             gradlePluginVersion: "8.5.2",
             kotlinVersion: "2.1.20",
           },
