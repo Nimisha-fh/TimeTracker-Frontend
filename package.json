@@ -15,7 +15,9 @@
     "metro": "npx react-native start --port 8082",
     "metro:clear": "npx react-native start --port 8082 --reset-cache",
     "kill-port": "npx kill-port 8082",
-    "ensure-port": "node scripts/ensure-port-8082.js"
+    "ensure-port": "node scripts/ensure-port-8082.js",
+    "postinstall": "patch-package",
+    "postinstall-postinstall": "patch-package"
   },
   "dependencies": {
     "@expo/config-plugins": "~54.0.1",
@@ -59,6 +61,8 @@
     "babel-plugin-module-resolver": "^5.0.2",
     "eslint-plugin-react-native": "^5.0.0",
     "kill-port": "^2.0.1",
+    "patch-package": "^8.0.1",
+    "postinstall-postinstall": "^2.1.0",
     "typescript": "~5.9.2"
   },
   "private": true
