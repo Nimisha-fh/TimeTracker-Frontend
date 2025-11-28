@@ -1,9 +1,4 @@
-export type RootStackParamList = {
-  Auth: undefined;
-  Main: undefined;
-  AdminLogin: undefined;
-  AdminDashboard: undefined;
-};
+import type { NavigatorScreenParams } from '@react-navigation/native';
 
 export type AuthStackParamList = {
   Login: undefined;
@@ -18,8 +13,15 @@ export type MainStackParamList = {
   Settings: undefined;
   Tracking: undefined;
   History: undefined;
-  MapCreation: undefined;
   MapEdit: { mapId: string } | undefined;
+};
+
+export type RootStackParamList = {
+  Auth: undefined;
+  Main: NavigatorScreenParams<MainStackParamList> | undefined;
+  MapCreation: undefined;
+  AdminLogin: undefined;
+  AdminDashboard: undefined;
 };
 
 export type BottomTabParamList = {

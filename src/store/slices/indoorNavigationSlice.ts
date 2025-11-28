@@ -105,11 +105,20 @@ export const fetchMaps = createAsyncThunk(
 export const fetchMap = createAsyncThunk(
   'indoorNavigation/fetchMap',
   async (mapId: string, { rejectWithValue }) => {
+    // ✅ Validate mapId before calling service
+    if (!mapId || !mapId.trim()) {
+      console.error('🗺️ [IndoorNavigationSlice] ❌ fetchMap called with invalid mapId:', mapId);
+      return rejectWithValue('Map ID is required');
+    }
+    
     try {
+      console.log('🗺️ [IndoorNavigationSlice] Fetching map:', mapId);
       const mapService = getMapService();
       const map = await mapService.getMap(mapId);
+      console.log('🗺️ [IndoorNavigationSlice] ✅ Map fetched successfully:', map.map_id);
       return map;
     } catch (error: any) {
+      console.error('🗺️ [IndoorNavigationSlice] ❌ Failed to fetch map:', error);
       return rejectWithValue(error.message || 'Failed to fetch map');
     }
   }
@@ -129,21 +138,42 @@ export const createMap = createAsyncThunk(
     floor_plan_image_url?: string;
   }, { rejectWithValue }) => {
     try {
+      console.log('🗺️ [Redux] createMap thunk called with:', {
+        name: data.name,
+        width: data.width,
+        height: data.height,
+        fingerprint_points_count: data.fingerprint_points.length,
+      });
+      
       const mapService = getMapService();
       const beaconService = getBeaconService();
       
       const beaconConfigs = beaconService.getBeaconConfigs();
+      console.log('🗺️ [Redux] Beacon configs from service:', beaconConfigs.length);
       
       // OPTION C: WiFi disabled - wifi_access_points is always empty array []
-      const map = await mapService.createMap({
+      const payload = {
         ...data,
         beacon_configs: beaconConfigs,
         wifi_access_points: [], // OPTION C: WiFi disabled - Always empty array
+      };
+      
+      console.log('🗺️ [Redux] Calling mapService.createMap with payload:', {
+        name: payload.name,
+        fingerprint_points_count: payload.fingerprint_points.length,
+        beacon_configs_count: payload.beacon_configs.length,
       });
       
+      const map = await mapService.createMap(payload);
+      
+      console.log('🗺️ [Redux] ✅ Map created successfully:', map.map_id || map.id);
       return map;
     } catch (error: any) {
-      return rejectWithValue(error.message || 'Failed to create map');
+      console.error('🗺️ [Redux] ❌ createMap thunk error:', error);
+      console.error('🗺️ [Redux] Error type:', error?.constructor?.name);
+      console.error('🗺️ [Redux] Error message:', error?.message);
+      console.error('🗺️ [Redux] Full error:', JSON.stringify(error, Object.getOwnPropertyNames(error), 2));
+      return rejectWithValue(error?.message || error?.toString() || 'Failed to create map');
     }
   }
 );
@@ -356,7 +386,16 @@ const indoorNavigationSlice = createSlice({
       })
       .addCase(fetchMaps.fulfilled, (state, action) => {
         state.loading = false;
+        console.log('🗺️ [IndoorNavigationSlice] fetchMaps.fulfilled - received', action.payload.length, 'maps');
+        if (action.payload.length > 0) {
+          console.log('🗺️ [IndoorNavigationSlice] First map in payload:', {
+            map_id: action.payload[0].map_id,
+            name: action.payload[0].name,
+            has_map_id: !!action.payload[0].map_id,
+          });
+        }
         state.availableMaps = action.payload;
+        console.log('🗺️ [IndoorNavigationSlice] ✅ availableMaps updated, count:', state.availableMaps.length);
       })
       .addCase(fetchMaps.rejected, (state, action) => {
         state.loading = false;
@@ -388,15 +427,57 @@ const indoorNavigationSlice = createSlice({
         console.log('🗺️ [IndoorNavigationSlice] Map created successfully!');
         console.log('🗺️ [IndoorNavigationSlice] Map ID:', action.payload?.map_id);
         console.log('🗺️ [IndoorNavigationSlice] Map Name:', action.payload?.name);
+        console.log('🗺️ [IndoorNavigationSlice] Map has beacons:', action.payload?.beacons?.length || 0);
+        console.log('🗺️ [IndoorNavigationSlice] Map has zones:', action.payload?.zones?.length || 0);
+        
+        // ✅ DEBUG: Log detailed map data being stored
+        console.log('🗺️ [DEBUG] Storing Map Data in Redux State:');
+        console.log(`  Map ID: ${action.payload?.map_id || action.payload?.id || 'MISSING'}`);
+        console.log(`  Beacons: ${action.payload?.beacons?.length || 0}`);
+        if (action.payload?.beacons && action.payload.beacons.length > 0) {
+          console.log('  Beacon Details:');
+          action.payload.beacons.forEach((b: any, idx: number) => {
+            const pos = b.position || {};
+            console.log(`    [${idx}] ${b.beacon_id || b.id}: position=(${pos.x || 'MISSING'}, ${pos.y || 'MISSING'})`);
+          });
+        }
+        console.log(`  Zones: ${action.payload?.zones?.length || 0}`);
+        if (action.payload?.zones && action.payload.zones.length > 0) {
+          console.log('  Zone Details:');
+          action.payload.zones.forEach((z: any, idx: number) => {
+            console.log(`    [${idx}] ${z.name || 'unnamed'}: ${z.polygon?.length || 0} polygon points`);
+          });
+        }
         console.log('🗺️ [IndoorNavigationSlice] Full map data:', JSON.stringify(action.payload, null, 2));
         
         state.loading = false;
+        // ✅ Set the newly created map as current map
         state.currentMap = action.payload;
+        console.log('🗺️ [DEBUG] ✅ Map stored in state.currentMap - ready for rendering');
         state.isMapping = false;
         state.mappingPoints = [];
         state.mappingProgress = 0;
         
+        // ✅ Add to available maps list if not already there
+        const mapSummary = {
+          map_id: action.payload.map_id,
+          name: action.payload.name,
+          description: action.payload.description,
+          created_at: action.payload.created_at,
+          updated_at: action.payload.updated_at,
+          beacon_count: action.payload.beacons?.length || 0,
+          zone_count: action.payload.zones?.length || 0,
+          is_active: true,
+        };
+        const existingIndex = state.availableMaps.findIndex(m => m.map_id === mapSummary.map_id);
+        if (existingIndex >= 0) {
+          state.availableMaps[existingIndex] = mapSummary;
+        } else {
+          state.availableMaps.unshift(mapSummary); // Add to beginning
+        }
+        
         console.log('🗺️ [IndoorNavigationSlice] ✅ currentMap set in state');
+        console.log('🗺️ [IndoorNavigationSlice] ✅ Map added to availableMaps list');
       })
       .addCase(createMap.rejected, (state, action) => {
         state.loading = false;

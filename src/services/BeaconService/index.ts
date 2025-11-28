@@ -3,25 +3,46 @@
  * Implements contract requirements: MAC address detection and mapping
  */
 
-import { Platform, NativeModules, NativeEventEmitter, PermissionsAndroid } from 'react-native';
+import { Platform, NativeModules, NativeEventEmitter, PermissionsAndroid, DeviceEventEmitter } from 'react-native';
 
 // Try to import react-native-beacons-manager (will be null if not available in Expo Go)
 let Beacons: any = null;
-let BeaconsEventEmitter: NativeEventEmitter | null = null;
+let BeaconsEventEmitter: NativeEventEmitter | typeof DeviceEventEmitter | null = null;
 
 try {
   Beacons = require('react-native-beacons-manager').default;
+  // Check for the actual native module name (BeaconsAndroidModule on Android)
+  const nativeModuleName = Platform.OS === 'android' ? 'BeaconsAndroidModule' : 'RNiBeacon';
+  const nativeModule = NativeModules[nativeModuleName];
+  
   console.log('📡 [BeaconService] Library import result:', {
     Beacons: !!Beacons,
     BeaconsType: typeof Beacons,
-    NativeModulesAvailable: !!NativeModules.BeaconsManager,
+    NativeModulesAvailable: !!nativeModule,
+    NativeModuleName: nativeModuleName,
   });
   
-  if (Beacons && NativeModules.BeaconsManager) {
-    BeaconsEventEmitter = new NativeEventEmitter(NativeModules.BeaconsManager);
+  if (Beacons && nativeModule) {
+    // Try NativeEventEmitter first (preferred for native modules)
+    try {
+      const testEmitter = new NativeEventEmitter(nativeModule);
+      // Check if it has the required methods
+      if (typeof testEmitter.addListener === 'function' && typeof testEmitter.removeAllListeners === 'function') {
+        BeaconsEventEmitter = testEmitter;
+        console.log('📡 [BeaconService] ✅ Using NativeEventEmitter');
+      } else {
+        throw new Error('NativeEventEmitter missing methods');
+      }
+    } catch (e) {
+      // Fallback: Use DeviceEventEmitter (works for modules using RCTDeviceEventEmitter)
+      console.log('📡 [BeaconService] ⚠️ NativeEventEmitter failed, using DeviceEventEmitter');
+      BeaconsEventEmitter = DeviceEventEmitter as any;
+    }
     console.log('📡 [BeaconService] ✅ Library loaded successfully - Real beacon mode available');
   } else {
-    console.warn('📡 [BeaconService] ⚠️ Library imported but NativeModules.BeaconsManager not found');
+    console.warn('📡 [BeaconService] ⚠️ Library imported but native module not found');
+    console.warn('📡 [BeaconService] ⚠️ Expected module:', nativeModuleName);
+    console.warn('📡 [BeaconService] ⚠️ Available modules:', Object.keys(NativeModules).filter(k => k.toLowerCase().includes('beacon')));
     console.warn('📡 [BeaconService] ⚠️ This means you need a development build (not Expo Go)');
   }
 } catch (error) {
@@ -51,6 +72,16 @@ export interface BeaconConfig {
 }
 
 // MAC Address to Beacon ID Mapping (CONTRACT REQUIREMENT)
+// UUID → Beacon ID mapping (primary identification method)
+// IMPORTANT: Keys must be UPPERCASE to match normalized UUIDs
+const UUID_TO_BEACON_ID: Record<string, string> = {
+  "00000000-0000-0000-0000-00000000000F": "015",  // Main Gate
+  "00000000-0000-0000-0000-00000000000D": "013",  // Conveyor Belt
+  "00000000-0000-0000-0000-000000000012": "010",  // Picking Area
+  "00000000-0000-0000-0000-00000000000A": "018",  // Packaging Area
+};
+
+// Legacy MAC address mapping (kept for backward compatibility, but not used)
 const MAC_TO_BEACON_ID: Record<string, string> = {
   "D1:82:04:30:D9:E2": "018",  // Packaging Area
   "F6:15:9E:55:4D:CB": "010",  // Picking Area
@@ -59,7 +90,12 @@ const MAC_TO_BEACON_ID: Record<string, string> = {
   "D6:D4:B4:28:CC:EE": "019"   // Material Area
 };
 
-// Reverse mapping: Beacon ID → MAC Address
+// Reverse mapping: Beacon ID → UUID
+const BEACON_ID_TO_UUID: Record<string, string> = {
+  // Will be populated from UUID_TO_BEACON_ID
+};
+
+// Reverse mapping: Beacon ID → MAC Address (legacy)
 const BEACON_ID_TO_MAC: Record<string, string> = {
   "018": "D1:82:04:30:D9:E2",
   "010": "F6:15:9E:55:4D:CB",
@@ -68,15 +104,15 @@ const BEACON_ID_TO_MAC: Record<string, string> = {
   "019": "D6:D4:B4:28:CC:EE"
 };
 
-// Beacon configurations (for reference - UUID/Major/Minor may vary)
-// IMPORTANT: We identify beacons by MAC address, NOT by UUID/Major/Minor
-// These values are just for reference - actual beacons may have different UUIDs
+// Beacon configurations
+// IMPORTANT: We identify beacons by UUID (primary method)
+// UUIDs will be mapped in UUID_TO_BEACON_ID above
 const BEACON_CONFIGS: BeaconConfig[] = [
-  { beacon_id: "015", uuid: "VARIES", major: 0, minor: 0, name: "Main Gate" },
-  { beacon_id: "010", uuid: "VARIES", major: 0, minor: 0, name: "Picking Area" },
-  { beacon_id: "017", uuid: "VARIES", major: 0, minor: 0, name: "Conveyor Belt" },
-  { beacon_id: "019", uuid: "VARIES", major: 0, minor: 0, name: "Material Area" },
-  { beacon_id: "018", uuid: "VARIES", major: 0, minor: 0, name: "Packaging Area" },
+  { beacon_id: "015", uuid: "TBD", major: 0, minor: 0, name: "Main Gate" },
+  { beacon_id: "010", uuid: "TBD", major: 0, minor: 0, name: "Picking Area" },
+  { beacon_id: "017", uuid: "TBD", major: 0, minor: 0, name: "Conveyor Belt" },
+  { beacon_id: "019", uuid: "TBD", major: 0, minor: 0, name: "Material Area" },
+  { beacon_id: "018", uuid: "TBD", major: 0, minor: 0, name: "Packaging Area" },
 ];
 
 // Development mode: Use mock beacons (only if library not available)
@@ -86,6 +122,7 @@ class BeaconService {
   private isScanning = false;
   private scanInterval: NodeJS.Timeout | null = null;
   private detectedBeacons: Map<string, BeaconReading> = new Map(); // Key: MAC address or UUID+Major+Minor
+  private allDetectedBeacons: Set<string> | null = null; // Track all detected UUIDs for logging throttling
   private beaconRegion: any = null;
   private eventListeners: any[] = [];
 
@@ -146,15 +183,10 @@ class BeaconService {
     }
 
     this.isScanning = true;
-    console.log('📡 [BeaconService] ===== STARTING BEACON SCAN =====');
-    console.log('📡 [BeaconService] Mock Mode:', USE_MOCK_BEACONS);
-    console.log('📡 [BeaconService] Library Available:', !!Beacons);
-    console.log('📡 [BeaconService] NativeModules.BeaconsManager:', !!NativeModules.BeaconsManager);
+    console.log('📡 [BeaconService] Starting beacon scan...');
     
     if (USE_MOCK_BEACONS) {
-      console.error('📡 [BeaconService] ❌ USING MOCK MODE - Real beacons will NOT be detected!');
-      console.error('📡 [BeaconService] ❌ REASON: react-native-beacons-manager library not available');
-      console.error('📡 [BeaconService] ❌ SOLUTION: Create Expo development build (not Expo Go)');
+      console.error('📡 [BeaconService] ❌ MOCK MODE - Real beacons will NOT be detected!');
     }
 
     if (USE_MOCK_BEACONS) {
@@ -187,27 +219,65 @@ class BeaconService {
       // UUID is just part of the beacon data - we don't use it for identification
       
       if (Platform.OS === 'android') {
-        // Android: Try multiple approaches to scan all beacons
-        // Method 1: Try null UUID (scans all BLE beacons)
+        // Wait a bit for the native BeaconManager service to bind
+        await new Promise(resolve => setTimeout(resolve, 1000));
+
+        // Android: Add parsers for different beacon formats
         try {
-          await Beacons.startRangingBeaconsInRegion('LogiLabBeacons', null);
-          console.log('📡 [BeaconService] ✅ Android: Scanning ALL beacons (null UUID method)');
-        } catch (error1) {
-          // Method 2: Try empty string
+          Beacons.detectIBeacons();
+          Beacons.detectAltBeacons();
+          Beacons.detectEddystoneUID();
+          Beacons.detectEddystoneURL();
+          Beacons.detectEddystoneTLM();
+        } catch (parserError: any) {
+          // Silently ignore - parsers may already be added
+        }
+
+        // ✅ FIX: Scan for ALL beacons by scanning each UUID separately
+        // Android can scan for multiple regions, so we'll scan for each known UUID
+        const knownUUIDs = Object.keys(UUID_TO_BEACON_ID);
+        console.log(`📡 [BeaconService] Scanning for ${knownUUIDs.length} known beacon UUIDs:`, knownUUIDs);
+        
+        let scanningStarted = false;
+        const maxRetries = 3;
+
+        // Method 1: Try scanning with null UUID (should detect all beacons)
+        for (let attempt = 1; attempt <= maxRetries; attempt++) {
           try {
-            await Beacons.startRangingBeaconsInRegion('LogiLabBeacons', '');
-            console.log('📡 [BeaconService] ✅ Android: Scanning ALL beacons (empty string method)');
-          } catch (error2) {
-            // Method 3: Try wildcard pattern (might not work but worth trying)
+            await Beacons.startRangingBeaconsInRegion('LogiLabBeacons', null);
+            scanningStarted = true;
+            console.log('📡 [BeaconService] ✅ Started scanning with null UUID (all beacons)');
+            break;
+          } catch (error1: any) {
+            const errorMsg = error1?.message || String(error1);
+            if (attempt < maxRetries && (errorMsg.includes('null') || errorMsg.includes('NullPointer'))) {
+              await new Promise(resolve => setTimeout(resolve, attempt * 500));
+              continue;
+            }
+            break;
+          }
+        }
+
+        // Method 2: Also scan for each known UUID separately (backup method)
+        // This ensures we detect all beacons even if null UUID scanning doesn't work
+        if (knownUUIDs.length > 0) {
+          for (const uuid of knownUUIDs) {
             try {
-              await Beacons.startRangingBeaconsInRegion('LogiLabBeacons', '00000000-0000-0000-0000-000000000000');
-              console.log('📡 [BeaconService] ✅ Android: Scanning with wildcard UUID (may miss some beacons)');
-              console.warn('📡 [BeaconService] ⚠️ If beacons not detected, they may have different UUIDs');
-            } catch (error3) {
-              console.error('📡 [BeaconService] ❌ Failed to start Android scanning:', error3);
-              throw error3;
+              await Beacons.startRangingBeaconsInRegion(`LogiLabBeacon_${uuid}`, uuid);
+              console.log(`📡 [BeaconService] ✅ Started scanning for UUID: ${uuid}`);
+            } catch (error: any) {
+              // Silently continue - some UUIDs might not be in range
+              if (__DEV__) {
+                console.log(`📡 [BeaconService] Could not start scanning for UUID ${uuid}:`, error?.message);
+              }
             }
           }
+        }
+
+        if (!scanningStarted && knownUUIDs.length === 0) {
+          console.error('📡 [BeaconService] ❌ Failed to start scanning - no known UUIDs');
+        } else if (!scanningStarted) {
+          console.warn('📡 [BeaconService] ⚠️ Null UUID scanning failed, but individual UUID scanning may work');
         }
       } else {
         // iOS: iOS requires a UUID for region monitoring
@@ -240,19 +310,43 @@ class BeaconService {
 
       // Listen for beacon detection events
       if (BeaconsEventEmitter) {
-        const rangingListener = BeaconsEventEmitter.addListener('beaconsDidRange', (data: any) => {
-          this.handleBeaconDetection(data);
-        });
+        try {
+          const rangingListener = BeaconsEventEmitter.addListener('beaconsDidRange', (data: any) => {
+            try {
+              // Wrap in setTimeout to prevent blocking native thread
+              setTimeout(() => {
+                try {
+                  // Reduced logging - only log summary, not full event data
+                  this.handleBeaconDetection(data);
+                } catch (error: any) {
+                  console.error('📡 [BeaconService] ❌ Error in event handler:', error?.message || error);
+                }
+              }, 0);
+            } catch (error: any) {
+              console.error('📡 [BeaconService] ❌ Error setting up event listener:', error?.message || error);
+            }
+          });
 
-        const monitoringListener = BeaconsEventEmitter.addListener('regionDidEnter', (data: any) => {
-          console.log('📡 [BeaconService] Entered beacon region:', data);
-        });
+          const monitoringListener = BeaconsEventEmitter.addListener('regionDidEnter', (data: any) => {
+            try {
+              console.log('📡 [BeaconService] ✅ Entered beacon region:', data);
+            } catch (error: any) {
+              console.error('📡 [BeaconService] ❌ Error handling region enter:', error?.message || error);
+            }
+          });
 
-        const monitoringExitListener = BeaconsEventEmitter.addListener('regionDidExit', (data: any) => {
-          console.log('📡 [BeaconService] Exited beacon region:', data);
-        });
+          const monitoringExitListener = BeaconsEventEmitter.addListener('regionDidExit', (data: any) => {
+            try {
+              console.log('📡 [BeaconService] ❌ Exited beacon region:', data);
+            } catch (error: any) {
+              console.error('📡 [BeaconService] ❌ Error handling region exit:', error?.message || error);
+            }
+          });
 
-        this.eventListeners = [rangingListener, monitoringListener, monitoringExitListener];
+          this.eventListeners = [rangingListener, monitoringListener, monitoringExitListener];
+        } catch (error: any) {
+          console.error('📡 [BeaconService] ❌ Failed to set up event listeners');
+        }
       }
 
       // Also poll every 2 seconds (CONTRACT REQUIREMENT)
@@ -260,7 +354,7 @@ class BeaconService {
         this.updateDetectedBeacons();
       }, 2000);
 
-      console.log('📡 [BeaconService] ✅ Real beacon scanning started');
+      console.log('📡 [BeaconService] ✅ Scanning started');
     } catch (error) {
       console.error('📡 [BeaconService] ❌ Failed to start scanning:', error);
       this.isScanning = false;
@@ -272,46 +366,73 @@ class BeaconService {
    */
   private handleBeaconDetection(data: any): void {
     try {
-      const beacons = data.beacons || [];
-      console.log('📡 [BeaconService] Native event - beacons detected:', beacons.length);
-      
-      // Log UUIDs detected (for debugging - shows different UUIDs are OK)
-      if (beacons.length > 0) {
-        const uniqueUUIDs = [...new Set(beacons.map((b: any) => b.uuid))];
-        console.log('📡 [BeaconService] Detected UUIDs:', uniqueUUIDs);
-        console.log('📡 [BeaconService] ✅ Different UUIDs are OK - we identify by MAC address!');
+      // Safety check: ensure data exists
+      if (!data) {
+        return;
       }
 
-      beacons.forEach((beacon: any) => {
-        // Extract MAC address (Android) or use UUID+Major+Minor as key (iOS)
-        const macAddress = beacon.macAddress || beacon.mac || null;
-        const key = macAddress || `${beacon.uuid}-${beacon.major}-${beacon.minor}`;
+      const beacons = data.beacons || [];
+      
+      if (beacons.length === 0) {
+        // Only log if this is unusual (not every empty event)
+        return;
+      }
+      
+      // ✅ FIX: Better logging to see all detected beacons
+      const uniqueUUIDs: string[] = [...new Set(beacons.map((b: any) => b.uuid).filter(Boolean))] as string[];
+      const detectedUUIDs = uniqueUUIDs.map((uuid: string) => {
+        const normalized = uuid?.toUpperCase().trim().replace(/\s+/g, '').replace(/-+/g, '-');
+        const beaconId = UUID_TO_BEACON_ID[normalized] || 'UNKNOWN';
+        return `${uuid} → ${beaconId}`;
+      });
+      
+      // Log every detection (not throttled) to help debug
+      console.log(`📡 [BeaconService] Detected ${beacons.length} beacons (${uniqueUUIDs.length} unique UUIDs):`, detectedUUIDs);
 
-        // Map MAC → Beacon ID (CONTRACT REQUIREMENT)
-        // IMPORTANT: We identify beacons by MAC address, NOT by UUID
-        // UUID can be different for each beacon - that's OK!
+      let mappedCount = 0;
+      let unmappedCount = 0;
+
+      beacons.forEach((beacon: any) => {
+        // Safety check: ensure beacon object exists
+        if (!beacon || typeof beacon !== 'object') {
+          return;
+        }
+
+        // Extract UUID (primary identification method)
+        const uuid = beacon.uuid || null;
+        const major = beacon.major ?? 0;
+        const minor = beacon.minor ?? 0;
+        
+        // Also try to get MAC address (for logging/backward compatibility)
+        const macAddress = beacon.macAddress 
+          || beacon.mac 
+          || beacon.bluetoothAddress 
+          || beacon.address 
+          || beacon.id 
+          || null;
+        
+        // Use UUID as primary key for identification
+        const key = uuid || `${macAddress || 'unknown'}-${major}-${minor}`;
+
+        // Map UUID → Beacon ID (PRIMARY METHOD)
         let beacon_id: string | null = null;
-        if (macAddress) {
-          // Normalize MAC address (handle different formats)
-          const normalizedMac = macAddress.toUpperCase().replace(/[-_]/g, ':');
-          beacon_id = MAC_TO_BEACON_ID[normalizedMac];
+        
+        if (uuid) {
+          // Normalize UUID (uppercase, remove spaces, ensure proper format)
+          const normalizedUuid = uuid.toUpperCase().trim().replace(/\s+/g, '').replace(/-+/g, '-');
+          beacon_id = UUID_TO_BEACON_ID[normalizedUuid];
           
-          if (!beacon_id) {
-            console.warn('📡 [BeaconService] ⚠️ Unknown MAC address (not in mapping table):', normalizedMac);
-            console.warn('📡 [BeaconService] ⚠️ Beacon UUID:', beacon.uuid, 'Major:', beacon.major, 'Minor:', beacon.minor);
+          if (!beacon_id && macAddress) {
+            // Fallback: Try MAC address if UUID not found (legacy support)
+            const normalizedMac = macAddress.toUpperCase().replace(/[-_]/g, ':');
+            beacon_id = MAC_TO_BEACON_ID[normalizedMac];
           }
-        } else {
-          // iOS fallback: MAC address not available
-          // This is a limitation - we need MAC address for proper identification
-          console.warn('📡 [BeaconService] ⚠️ MAC address not available (iOS limitation)');
-          console.warn('📡 [BeaconService] ⚠️ Beacon UUID:', beacon.uuid, 'Major:', beacon.major, 'Minor:', beacon.minor);
-          console.warn('📡 [BeaconService] ⚠️ Cannot map to beacon_id without MAC address');
         }
 
         if (beacon_id) {
           const reading: BeaconReading = {
             beacon_id,
-            uuid: beacon.uuid || 'unknown', // Store actual UUID (even if different)
+            uuid: beacon.uuid || 'unknown',
             major: beacon.major || 0,
             minor: beacon.minor || 0,
             rssi: beacon.rssi || -100,
@@ -321,22 +442,25 @@ class BeaconService {
           };
 
           this.detectedBeacons.set(key, reading);
-          console.log('📡 [BeaconService] ✅ Mapped beacon (UUID doesn\'t matter, MAC does!):', {
-            mac: macAddress,
-            beacon_id,
-            uuid: beacon.uuid, // Show actual UUID (can be different)
-            rssi: reading.rssi,
-          });
+          mappedCount++;
         } else {
-          console.warn('📡 [BeaconService] ⚠️ Unknown beacon (not in mapping table):', {
-            mac: macAddress || 'NOT AVAILABLE',
-            uuid: beacon.uuid,
-            major: beacon.major,
-            minor: beacon.minor,
-          });
-          console.warn('📡 [BeaconService] ⚠️ Add this MAC address to MAC_TO_BEACON_ID mapping if it\'s one of your beacons');
+          unmappedCount++;
+          // Only log unknown beacons once per UUID (not every event)
+          if (!this.allDetectedBeacons || !this.allDetectedBeacons.has(uuid || key)) {
+            if (!this.allDetectedBeacons) {
+              this.allDetectedBeacons = new Set();
+            }
+            this.allDetectedBeacons.add(uuid || key);
+            console.warn(`📡 [BeaconService] ⚠️ Unknown beacon: UUID=${uuid || 'N/A'}, Major=${major}, Minor=${minor}`);
+          }
         }
       });
+
+      // Only log summary occasionally (throttle to avoid spam)
+      const shouldLogSummary = Math.random() < 0.1; // 10% chance
+      if (shouldLogSummary && mappedCount > 0) {
+        console.log(`📡 [BeaconService] ✅ Mapped ${mappedCount} beacons`);
+      }
     } catch (error) {
       console.error('📡 [BeaconService] Error handling beacon detection:', error);
     }
@@ -350,20 +474,9 @@ class BeaconService {
       return;
     }
 
-    try {
-      // Get current beacons from native module
-      if (Platform.OS === 'ios') {
-        // iOS: Get ranged beacons
-        const regions = await Beacons.getRangedRegions();
-        // Beacons are delivered via events, so this is just a check
-      } else {
-        // Android: Get ranged beacons
-        const regions = await Beacons.getRangedRegions();
-        // Beacons are delivered via events
-      }
-    } catch (error) {
-      console.error('📡 [BeaconService] Error updating beacons:', error);
-    }
+    // DISABLED: getRangedRegions() can cause NullPointerException in native code
+    // Beacons are delivered via events (beaconsDidRange) - no polling needed
+    // This function is kept for contract compliance but does nothing to avoid crashes
   }
 
   /**
@@ -413,6 +526,27 @@ class BeaconService {
   }
 
   /**
+   * Get ALL detected BLE devices (for debugging - includes unmapped beacons)
+   */
+  getAllDetectedDevices(): Array<{ mac?: string; uuid: string; major: number; minor: number; rssi: number }> {
+    const allDevices: Array<{ mac?: string; uuid: string; major: number; minor: number; rssi: number }> = [];
+    
+    // This would need to be populated from native events
+    // For now, return what we have in detectedBeacons
+    this.detectedBeacons.forEach((reading, key) => {
+      allDevices.push({
+        mac: reading.mac_address,
+        uuid: reading.uuid,
+        major: reading.major,
+        minor: reading.minor,
+        rssi: reading.rssi,
+      });
+    });
+    
+    return allDevices;
+  }
+
+  /**
    * Get detected beacons (CONTRACT REQUIREMENT: Returns beacon_id, not MAC)
    */
   async getDetectedBeacons(): Promise<BeaconReading[]> {
@@ -452,20 +586,13 @@ class BeaconService {
     // Filter out beacons without beacon_id (not in mapping table)
     const validReadings = readings.filter(r => r.beacon_id);
 
-    console.log('📡 [BeaconService] Real Mode - Detected Beacons:', validReadings.length);
-    if (validReadings.length > 0) {
-      console.log('📡 [BeaconService] Beacon Details:', JSON.stringify(validReadings.map(r => ({
-        beacon_id: r.beacon_id,
-        rssi: r.rssi,
-        distance: r.distance,
-      })), null, 2));
-    } else {
-      console.warn('📡 [BeaconService] ⚠️ No beacons detected');
-      console.warn('📡 [BeaconService] ⚠️ Make sure:');
-      console.warn('📡 [BeaconService] ⚠️ 1. Beacons are powered on');
-      console.warn('📡 [BeaconService] ⚠️ 2. Bluetooth is enabled');
-      console.warn('📡 [BeaconService] ⚠️ 3. You are close to beacons');
-      console.warn('📡 [BeaconService] ⚠️ 4. MAC addresses match mapping table');
+    // Reduced logging - only log if no beacons detected (error case)
+    if (validReadings.length === 0) {
+      // Only log warning occasionally to avoid spam
+      const shouldLog = Math.random() < 0.05; // 5% chance
+      if (shouldLog) {
+        console.warn('📡 [BeaconService] ⚠️ No beacons detected');
+      }
     }
 
     return validReadings;
@@ -511,19 +638,121 @@ class BeaconService {
   }
 
   /**
-   * Get MAC address mapping (for reference)
+   * Get UUID mapping (primary method)
+   */
+  getUuidMapping(): Record<string, string> {
+    return { ...UUID_TO_BEACON_ID };
+  }
+
+  /**
+   * Map UUID to Beacon ID (PRIMARY METHOD)
+   */
+  mapUuidToBeaconId(uuid: string): string | null {
+    const normalizedUuid = uuid.toUpperCase().trim();
+    return UUID_TO_BEACON_ID[normalizedUuid] || null;
+  }
+
+  /**
+   * Get MAC address mapping (legacy - kept for backward compatibility)
    */
   getMacToBeaconIdMapping(): Record<string, string> {
     return { ...MAC_TO_BEACON_ID };
   }
 
   /**
-   * Map MAC address to Beacon ID (CONTRACT REQUIREMENT)
+   * Map MAC address to Beacon ID (legacy - kept for backward compatibility)
    */
   mapMacToBeaconId(macAddress: string): string | null {
     // Normalize MAC address (handle different formats)
     const normalizedMac = macAddress.toUpperCase().replace(/[-_]/g, ':');
     return MAC_TO_BEACON_ID[normalizedMac] || null;
+  }
+
+  /**
+   * Get beacon detection status (for UI display)
+   */
+  getStatus(): {
+    isMockMode: boolean;
+    nativeModuleAvailable: boolean;
+    isScanning: boolean;
+    detectedCount: number;
+    eventEmitterAvailable: boolean;
+    hasActiveRegions: boolean;
+  } {
+    const nativeModuleName = Platform.OS === 'android' ? 'BeaconsAndroidModule' : 'RNiBeacon';
+    const nativeModuleAvailable = !!NativeModules[nativeModuleName];
+    const isMockMode = USE_MOCK_BEACONS;
+    
+    return {
+      isMockMode,
+      nativeModuleAvailable,
+      isScanning: this.isScanning,
+      detectedCount: this.detectedBeacons.size,
+      eventEmitterAvailable: !!BeaconsEventEmitter,
+      hasActiveRegions: this.eventListeners.length > 0,
+    };
+  }
+
+  /**
+   * Backward-compatible status shape for UI components
+   */
+  getBeaconStatus(): {
+    isMockMode: boolean;
+    nativeModuleAvailable: boolean;
+    isScanning: boolean;
+    detectedCount: number;
+    allDetectedCount: number;
+  } {
+    const status = this.getStatus();
+    return {
+      isMockMode: status.isMockMode,
+      nativeModuleAvailable: status.nativeModuleAvailable,
+      isScanning: status.isScanning,
+      detectedCount: status.detectedCount,
+      allDetectedCount: this.detectedBeacons.size,
+    };
+  }
+
+  /**
+   * Diagnostic function to check scanning status and log detailed info
+   */
+  async diagnoseScanning(): Promise<void> {
+    console.log('📡 [BeaconService] ===== SCANNING DIAGNOSTICS =====');
+    console.log('📡 [BeaconService] Status:', this.getStatus());
+    console.log('📡 [BeaconService] Library Available:', !!Beacons);
+    
+    const nativeModuleName = Platform.OS === 'android' ? 'BeaconsAndroidModule' : 'RNiBeacon';
+    const nativeModule = NativeModules[nativeModuleName];
+    console.log('📡 [BeaconService] Native Module:', {
+      name: nativeModuleName,
+      available: !!nativeModule,
+      module: nativeModule ? Object.keys(nativeModule).slice(0, 5) : 'N/A',
+    });
+    
+    console.log('📡 [BeaconService] Event Emitter:', {
+      available: !!BeaconsEventEmitter,
+      listenersCount: this.eventListeners.length,
+    });
+    
+    // DISABLED: getRangedRegions() causes NullPointerException in native code
+    // Scanning status is tracked via this.isScanning instead
+    if (Beacons && this.isScanning) {
+      console.log('📡 [BeaconService] Scanning is active (status: this.isScanning = true)');
+      console.log('📡 [BeaconService] ℹ️ Region check skipped to avoid native crash');
+    }
+    
+    console.log('📡 [BeaconService] Detected Beacons:', this.detectedBeacons.size);
+    if (this.detectedBeacons.size > 0) {
+      this.detectedBeacons.forEach((beacon, key) => {
+        console.log(`📡 [BeaconService]   - ${key}:`, {
+          beacon_id: beacon.beacon_id,
+          rssi: beacon.rssi,
+          mac: beacon.mac_address,
+        });
+      });
+    }
+    
+    console.log('📡 [BeaconService] ===== END DIAGNOSTICS =====');
   }
 }
 

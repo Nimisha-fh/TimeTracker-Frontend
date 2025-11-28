@@ -3,6 +3,9 @@ import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BottomTabParamList } from "./types";
 import { Icon } from "@rneui/themed";
+import { Alert } from "react-native";
+import { useAppSelector, useAppDispatch } from "@/store/hooks";
+import { stopMapping } from "@/store/slices/indoorNavigationSlice";
 import {
   PRIMARY_ORANGE,
   DARK_GRAY,
@@ -20,6 +23,16 @@ const Tab = createBottomTabNavigator<BottomTabParamList>();
 
 const BottomTabNavigator: React.FC = () => {
   const insets = useSafeAreaInsets();
+  const dispatch = useAppDispatch();
+  // ✅ CRITICAL FIX: Use ref to track isMapping without causing re-renders
+  // This prevents the entire navigator from re-rendering when isMapping changes
+  const isMappingRef = React.useRef(false);
+  const { isMapping } = useAppSelector((state) => state.indoorNavigation);
+  
+  // Keep ref updated without causing re-renders
+  React.useEffect(() => {
+    isMappingRef.current = isMapping;
+  }, [isMapping]);
 
 
 
@@ -68,8 +81,41 @@ const BottomTabNavigator: React.FC = () => {
       })}
       screenListeners={({ navigation, route }) => ({
         tabPress: (e) => {
-          // Default tab navigation behavior is sufficient
           if (__DEV__) console.log(`🔍 [TAB] pressed: ${route.name}`);
+          
+          // CRITICAL: Prevent tab navigation if mapping is active
+          // This prevents users from accidentally leaving MapCreation screen during mapping
+          // ✅ FIX: Use ref to check isMapping without causing re-renders
+          if (isMappingRef.current) {
+            console.log('🔍 [TAB] ⚠️⚠️⚠️ BLOCKING TAB NAVIGATION - MAPPING IN PROGRESS ⚠️⚠️⚠️');
+            e.preventDefault();
+            
+            Alert.alert(
+              'Mapping in Progress',
+              'You are currently mapping. Stop mapping before switching tabs?',
+              [
+                {
+                  text: "Don't Switch",
+                  style: 'cancel',
+                  onPress: () => {
+                    console.log('🔍 [TAB] ✅ User chose to stay on current screen');
+                  },
+                },
+                {
+                  text: 'Stop & Switch',
+                  style: 'destructive',
+                  onPress: () => {
+                    console.log('🔍 [TAB] ⚠️ User chose to stop mapping and switch tabs');
+                    dispatch(stopMapping());
+                    // Allow navigation after stopping
+                    setTimeout(() => {
+                      navigation.navigate(route.name as any);
+                    }, 100);
+                  },
+                },
+              ]
+            );
+          }
         },
       })}
     >
@@ -112,4 +158,5 @@ const BottomTabNavigator: React.FC = () => {
   );
 };
 
-export default BottomTabNavigator;
+// ✅ CRITICAL FIX: Memoize to prevent re-renders when unrelated Redux state changes
+export default React.memo(BottomTabNavigator);

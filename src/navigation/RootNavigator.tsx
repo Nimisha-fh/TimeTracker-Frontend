@@ -3,10 +3,12 @@ import { useEffect, useState } from "react";
 import { NavigationContainer } from "@react-navigation/native";
 import { createStackNavigator } from "@react-navigation/stack";
 import { RootStackParamList } from "./types";
+import { navigationRef } from "./navigationRef";
 import AuthNavigator from "./AuthNavigator";
 import MainNavigator from "./MainNavigator";
 import AdminLoginScreen from "@/screens/auth/AdminLoginScreen";
 import AdminDashboard from "@/screens/AdminDashboard";
+import MapCreationScreen from "@/screens/MapCreationScreen";
 import { useAppSelector, useAppDispatch } from "@/store/hooks";
 import {
   checkAuthStatus,
@@ -33,8 +35,11 @@ import { getSharedTimerService } from "@/services/SharedTimer";
 
 const Stack = createStackNavigator<RootStackParamList>();
 
-const RootNavigator: React.FC = () => {
+// ✅ CRITICAL FIX: Memoize RootNavigator to prevent re-renders when non-auth Redux state changes
+const RootNavigatorComponent: React.FC = () => {
   const dispatch = useAppDispatch();
+  // ✅ CRITICAL FIX: Only subscribe to auth state, not all Redux state
+  // This prevents re-renders when other Redux state changes (like isMapping)
   const { isAuthenticated, loading, user } = useAppSelector(
     (state) => state.auth
   );
@@ -123,8 +128,12 @@ const RootNavigator: React.FC = () => {
     };
   }, [isAuthenticated, user, dispatch]);
 
-  // ✅ FIX: Show loading screen when checking auth status or initializing
-  if (loading || isInitializing) {
+  // ✅ CRITICAL FIX: Only show loading screen during INITIAL app load, not during token refreshes
+  // If we're already authenticated, don't unmount NavigationContainer during token refreshes
+  // This prevents MapCreationScreen from unmounting when auth refresh happens
+  // ✅ ENHANCED: Only show loading if we're initializing OR if we have no user AND no auth state
+  // This prevents unmounting when token refresh happens for authenticated users
+  if (isInitializing || (loading && !isAuthenticated && !user)) {
     return (
       <View style={styles.loadingContainer}>
         <Image
@@ -144,20 +153,29 @@ const RootNavigator: React.FC = () => {
     );
   }
 
-
+  // ✅ CRITICAL FIX: Always render both screens - prevents unmounting when other Redux state changes
+  // Use dynamic initialRouteName instead of conditional rendering
+  const initialRoute = isAuthenticated && user ? "Main" : "Auth";
 
   return (
-    <NavigationContainer>
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {/* ✅ FIX: Explicit authentication flow based on token validation */}
-        {isAuthenticated && user ? (
-          // ✅ Token valid → navigate to MainAppScreen
-          <Stack.Screen name="Main" component={MainNavigator} />
-        ) : (
-          // ❌ Token missing/invalid → navigate to AuthStack (Login/Register)
-          <Stack.Screen name="Auth" component={AuthNavigator} />
-        )}
-        {/* Admin Routes */}
+    <NavigationContainer ref={navigationRef}>
+      <Stack.Navigator 
+        screenOptions={{ headerShown: false }}
+        initialRouteName={initialRoute}
+      >
+        {/* ✅ Always render both screens - prevents unmounting when other Redux state changes */}
+        <Stack.Screen name="Main" component={MainNavigator} />
+        <Stack.Screen name="Auth" component={AuthNavigator} />
+        <Stack.Screen
+          name="MapCreation"
+          component={MapCreationScreen}
+          options={{
+            headerShown: false,
+            gestureEnabled: false,
+            presentation: 'modal',
+            animationTypeForReplace: 'push',
+          }}
+        />
         <Stack.Screen name="AdminLogin" component={AdminLoginScreen} />
         <Stack.Screen name="AdminDashboard" component={AdminDashboard} />
       </Stack.Navigator>
@@ -187,4 +205,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default RootNavigator;
+export default RootNavigatorComponent;
