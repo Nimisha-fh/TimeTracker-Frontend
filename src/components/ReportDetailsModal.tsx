@@ -27,7 +27,8 @@ interface ReportDetailsModalProps {
     productivityLevel?: 'high' | 'low',
     meetingsCount?: number,
     comments?: string,
-    photoUri?: string
+    photoUri?: string,
+    lqtPhotoUri?: string
   ) => void;
   onCancel: () => void;
 }
@@ -45,6 +46,7 @@ const ReportDetailsModal: React.FC<ReportDetailsModalProps> = ({
   const [meetingsCount, setMeetingsCount] = useState('');
   const [comments, setComments] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [lqtPhotoUri, setLqtPhotoUri] = useState<string | null>(null);
 
   // Reset form when modal opens
   useEffect(() => {
@@ -57,10 +59,11 @@ const ReportDetailsModal: React.FC<ReportDetailsModalProps> = ({
       setMeetingsCount('');
       setComments('');
       setPhotoUri(null);
+      setLqtPhotoUri(null);
     }
   }, [visible]);
 
-  const handleCameraCapture = async () => {
+  const handleCameraCapture = async (forLqt: boolean = false) => {
     try {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       
@@ -77,7 +80,11 @@ const ReportDetailsModal: React.FC<ReportDetailsModalProps> = ({
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setPhotoUri(result.assets[0].uri);
+        if (forLqt) {
+          setLqtPhotoUri(result.assets[0].uri);
+        } else {
+          setPhotoUri(result.assets[0].uri);
+        }
       }
     } catch (error) {
       console.error('Error capturing photo:', error);
@@ -85,7 +92,7 @@ const ReportDetailsModal: React.FC<ReportDetailsModalProps> = ({
     }
   };
 
-  const handleGalleryPick = async () => {
+  const handleGalleryPick = async (forLqt: boolean = false) => {
     try {
       const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       
@@ -102,7 +109,11 @@ const ReportDetailsModal: React.FC<ReportDetailsModalProps> = ({
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setPhotoUri(result.assets[0].uri);
+        if (forLqt) {
+          setLqtPhotoUri(result.assets[0].uri);
+        } else {
+          setPhotoUri(result.assets[0].uri);
+        }
       }
     } catch (error) {
       console.error('Error picking image:', error);
@@ -155,6 +166,11 @@ const ReportDetailsModal: React.FC<ReportDetailsModalProps> = ({
         Alert.alert('Required Field', 'Please capture a picture of the picking number. This is required for captains.');
         return;
       }
+
+      if (!lqtPhotoUri) {
+        Alert.alert('Required Field', 'Please capture a picture of LQT. This is required for captains.');
+        return;
+      }
     }
 
     // All validations passed, submit
@@ -166,7 +182,8 @@ const ReportDetailsModal: React.FC<ReportDetailsModalProps> = ({
       isCaptain && productivityLevel ? (productivityLevel as 'high' | 'low') : undefined,
       isCaptain ? parseInt(meetingsCount.trim(), 10) : undefined,
       isCaptain ? comments.trim() : undefined,
-      isCaptain && photoUri ? photoUri : undefined
+      isCaptain && photoUri ? photoUri : undefined,
+      isCaptain && lqtPhotoUri ? lqtPhotoUri : undefined
     );
   };
 
@@ -321,9 +338,9 @@ const ReportDetailsModal: React.FC<ReportDetailsModalProps> = ({
                     />
                   </View>
 
-                  {/* Photo Capture */}
+                  {/* Photo Capture - Picking Number */}
                   <View style={styles.inputContainer}>
-                    <Text style={styles.inputLabel}>Picture of Picking Number *</Text>
+                    <Text style={styles.photoHeadingLabel}>📸 Picture of Picking Number *</Text>
                     <Text style={styles.inputHint}>Required for captains - to match with worker numbers later</Text>
                     
                     {photoUri ? (
@@ -340,14 +357,49 @@ const ReportDetailsModal: React.FC<ReportDetailsModalProps> = ({
                       <View style={styles.photoButtonsContainer}>
                         <TouchableOpacity
                           style={styles.photoButton}
-                          onPress={handleCameraCapture}
+                          onPress={() => handleCameraCapture(false)}
                         >
                           <Icon name="camera" type="ionicon" size={moderateScale(24)} color={PRIMARY_ORANGE} />
                           <Text style={styles.photoButtonText}>Camera</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
                           style={styles.photoButton}
-                          onPress={handleGalleryPick}
+                          onPress={() => handleGalleryPick(false)}
+                        >
+                          <Icon name="image" type="ionicon" size={moderateScale(24)} color={PRIMARY_ORANGE} />
+                          <Text style={styles.photoButtonText}>Gallery</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+
+                  {/* Photo Capture - LQT */}
+                  <View style={styles.inputContainer}>
+                    <Text style={styles.photoHeadingLabel}>📸 Picture of LQT *</Text>
+                    <Text style={styles.inputHint}>Required for captains</Text>
+                    
+                    {lqtPhotoUri ? (
+                      <View style={styles.photoContainer}>
+                        <Image source={{ uri: lqtPhotoUri }} style={styles.photoPreview} />
+                        <TouchableOpacity
+                          style={styles.removePhotoButton}
+                          onPress={() => setLqtPhotoUri(null)}
+                        >
+                          <Icon name="close" type="ionicon" size={moderateScale(20)} color={WHITE} />
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <View style={styles.photoButtonsContainer}>
+                        <TouchableOpacity
+                          style={styles.photoButton}
+                          onPress={() => handleCameraCapture(true)}
+                        >
+                          <Icon name="camera" type="ionicon" size={moderateScale(24)} color={PRIMARY_ORANGE} />
+                          <Text style={styles.photoButtonText}>Camera</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.photoButton}
+                          onPress={() => handleGalleryPick(true)}
                         >
                           <Icon name="image" type="ionicon" size={moderateScale(24)} color={PRIMARY_ORANGE} />
                           <Text style={styles.photoButtonText}>Gallery</Text>
@@ -427,6 +479,12 @@ const styles = StyleSheet.create({
   inputLabel: {
     fontSize: moderateScale(14),
     fontWeight: '600',
+    color: DARK_GRAY,
+    marginBottom: verticalScale(8),
+  },
+  photoHeadingLabel: {
+    fontSize: moderateScale(18),
+    fontWeight: 'bold',
     color: DARK_GRAY,
     marginBottom: verticalScale(8),
   },

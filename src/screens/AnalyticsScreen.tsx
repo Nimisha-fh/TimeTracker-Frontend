@@ -462,7 +462,8 @@ const AnalyticsScreen: React.FC = () => {
     productivityLevel?: 'high' | 'low',
     meetingsCount?: number,
     comments?: string,
-    photoUri?: string
+    photoUri?: string,
+    lqtPhotoUri?: string
   ) => {
     // Close modal first
     setShowReportDetailsModal(false);
@@ -582,6 +583,7 @@ const AnalyticsScreen: React.FC = () => {
         meetingsCount: meetingsCount,
         captainComments: comments,
         captainPhotoUri: photoUri,
+        captainLqtPhotoUri: lqtPhotoUri,
       });
 
       console.log('🚀 [AnalyticsScreen] PDF generation completed. Result:', result);

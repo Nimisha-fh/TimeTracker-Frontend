@@ -78,6 +78,7 @@ interface PDFReportOptions {
   meetingsCount?: number; // Number of meetings conducted (for captains)
   captainComments?: string; // Additional comments from captain
   captainPhotoUri?: string; // Photo of picking number (for captains)
+  captainLqtPhotoUri?: string; // Photo of LQT (for captains)
   // Backend upload disabled
   // uploadToBackend?: boolean; // Whether to upload PDF to backend
   // userId?: string; // User ID for backend upload
@@ -1315,7 +1316,8 @@ const generateReportHTML = (
   productivityLevel?: 'high' | 'low',
   meetingsCount?: number,
   captainComments?: string,
-  captainPhotoBase64?: string
+  captainPhotoBase64?: string,
+  captainLqtPhotoBase64?: string
 ): string => {
   const date = dayLogs.date;
   const workday = dayLogs.workday;
@@ -1814,10 +1816,16 @@ const generateReportHTML = (
     </div>
     ` : ''}
     ${captainPhotoBase64 ? `
-    <div style="margin-top: 15px;">
-      <div style="font-weight: bold; margin-bottom: 8px; color: #333;">Picture of Picking Number:</div>
+    <div style="margin-top: 20px;">
+      <div style="font-weight: bold; font-size: 16pt; margin-bottom: 12px; color: #333; border-bottom: 2px solid #FF6B35; padding-bottom: 5px;">📸 Picture of Picking Number</div>
       <img src="${captainPhotoBase64}" style="max-width: 100%; border-radius: 8px; border: 2px solid #e0e0e0;" alt="Captain verification photo" />
       <div style="font-size: 10pt; color: #666; margin-top: 5px;">This photo will be used to match with worker numbers</div>
+    </div>
+    ` : ''}
+    ${captainLqtPhotoBase64 ? `
+    <div style="margin-top: 20px;">
+      <div style="font-weight: bold; font-size: 16pt; margin-bottom: 12px; color: #333; border-bottom: 2px solid #FF6B35; padding-bottom: 5px;">📸 Picture of LQT</div>
+      <img src="${captainLqtPhotoBase64}" style="max-width: 100%; border-radius: 8px; border: 2px solid #e0e0e0;" alt="Captain LQT photo" />
     </div>
     ` : ''}
   </div>
@@ -2654,7 +2662,7 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
       username: options.username,
     });
     
-    const { dayLogs, getActivityName, username, customSavePath, notices, reduxNotices, pickingAddresses, articlesPicked, rfidPercentage, isCaptain, productivityLevel, meetingsCount, captainComments, captainPhotoUri } = options;
+    const { dayLogs, getActivityName, username, customSavePath, notices, reduxNotices, pickingAddresses, articlesPicked, rfidPercentage, isCaptain, productivityLevel, meetingsCount, captainComments, captainPhotoUri, captainLqtPhotoUri } = options;
 
     // Validate input
     if (!dayLogs) {
@@ -2736,7 +2744,7 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
       console.log('📷 [PDF GENERATION] No photos to process');
     }
 
-    // Convert captain photo to base64 if provided
+    // Convert captain photos to base64 if provided
     let captainPhotoBase64: string | undefined = undefined;
     if (captainPhotoUri) {
       try {
@@ -2748,6 +2756,21 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
         console.log('✅ [PDF GENERATION] Captain photo converted to base64');
       } catch (photoError) {
         console.error('❌ [PDF GENERATION] Error converting captain photo:', photoError);
+        // Continue without photo
+      }
+    }
+
+    let captainLqtPhotoBase64: string | undefined = undefined;
+    if (captainLqtPhotoUri) {
+      try {
+        console.log('📷 [PDF GENERATION] Converting captain LQT photo to base64...');
+        const base64 = await FileSystem.readAsStringAsync(captainLqtPhotoUri, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        captainLqtPhotoBase64 = `data:image/jpeg;base64,${base64}`;
+        console.log('✅ [PDF GENERATION] Captain LQT photo converted to base64');
+      } catch (photoError) {
+        console.error('❌ [PDF GENERATION] Error converting captain LQT photo:', photoError);
         // Continue without photo
       }
     }
@@ -2791,7 +2814,8 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
       productivityLevel,
       meetingsCount,
       captainComments,
-      captainPhotoBase64
+      captainPhotoBase64,
+      captainLqtPhotoBase64
     );
 
     if (!html || html.trim().length === 0) {
