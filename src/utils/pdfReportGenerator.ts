@@ -70,6 +70,9 @@ interface PDFReportOptions {
   customSavePath?: string; // Optional custom path for development/testing
   notices?: Notice[]; // User notices with photos and comments
   reduxNotices?: ReduxNotice[]; // Frontend notice data (activity name + click time)
+  pickingAddresses?: number; // Number of picking addresses completed
+  articlesPicked?: number; // Number of articles picked
+  rfidPercentage?: number; // RFID percentage (0-100)
   // Backend upload disabled
   // uploadToBackend?: boolean; // Whether to upload PDF to backend
   // userId?: string; // User ID for backend upload
@@ -1299,7 +1302,10 @@ const generateReportHTML = (
   logisticsKPIs?: any,
   notices?: Notice[],
   reduxNotices?: ReduxNotice[],
-  photoMap?: Map<string, string> // ✅ FIX: Base64 photo map for fast rendering
+  photoMap?: Map<string, string>, // ✅ FIX: Base64 photo map for fast rendering
+  pickingAddresses?: number,
+  articlesPicked?: number,
+  rfidPercentage?: number
 ): string => {
   const date = dayLogs.date;
   const workday = dayLogs.workday;
@@ -1739,6 +1745,33 @@ const generateReportHTML = (
       </div>
     </div>
   </div>
+
+  <!-- Logistics Details -->
+  ${(pickingAddresses !== undefined || articlesPicked !== undefined || rfidPercentage !== undefined) ? `
+  <div class="section">
+    <div class="section-title">📦 Logistics Details</div>
+    <div class="info-grid">
+      ${pickingAddresses !== undefined ? `
+      <div class="info-card">
+        <div class="label">Picking Addresses</div>
+        <div class="value">${pickingAddresses}</div>
+      </div>
+      ` : ''}
+      ${articlesPicked !== undefined ? `
+      <div class="info-card">
+        <div class="label">Articles Picked</div>
+        <div class="value">${articlesPicked}</div>
+      </div>
+      ` : ''}
+      ${rfidPercentage !== undefined ? `
+      <div class="info-card">
+        <div class="label">RFID Percentage</div>
+        <div class="value">${rfidPercentage.toFixed(2)}%</div>
+      </div>
+      ` : ''}
+    </div>
+  </div>
+  ` : ''}
 
   <!-- Buffer Time Analysis -->
   ${bufferAnalysis ? `
@@ -2571,7 +2604,7 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
       username: options.username,
     });
     
-    const { dayLogs, getActivityName, username, customSavePath, notices, reduxNotices } = options;
+    const { dayLogs, getActivityName, username, customSavePath, notices, reduxNotices, pickingAddresses, articlesPicked, rfidPercentage } = options;
 
     // Validate input
     if (!dayLogs) {
@@ -2684,7 +2717,10 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
       logisticsKPIs,
       notices,
       reduxNotices,
-      photoMap // ✅ FIX: Pass base64 photo map
+      photoMap, // ✅ FIX: Pass base64 photo map
+      pickingAddresses,
+      articlesPicked,
+      rfidPercentage
     );
 
     if (!html || html.trim().length === 0) {

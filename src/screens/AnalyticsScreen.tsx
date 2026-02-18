@@ -38,6 +38,7 @@ import { calculateBufferTime, calculateEnhancedBufferTime, EnhancedWorkdaySummar
 import { generateActivityPDFReport } from "@/utils/pdfReportGenerator";
 import { useAppSelector } from "@/store/hooks";
 import { getNoticesService } from "@/services/notices";
+import ReportDetailsModal from "@/components/ReportDetailsModal";
 
 /**
  * Helper function to detect if an activity is auto-started
@@ -113,32 +114,72 @@ const AnalyticsScreen: React.FC = () => {
   const [selectedActivity, setSelectedActivity] = useState<any>(null);
   const [isExportingPDF, setIsExportingPDF] = useState(false);
   const [notices, setNotices] = useState<any[]>([]);
+  const [showReportDetailsModal, setShowReportDetailsModal] = useState(false);
 
   const activityLogsService = useActivityLogsService();
   const { user, isAuthenticated, authReady } = useAppSelector((state) => state.auth);
   const { recentNotices: reduxNotices } = useAppSelector((state) => state.notices);
   const noticesService = getNoticesService();
 
+  // ✅ FIX: Use ref to track if fetch is in progress and prevent race conditions
+  const fetchInProgressRef = React.useRef(false);
+  const fetchTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
+  const lastFetchDateRef = React.useRef<string>('');
+
   useEffect(() => {
     // ✅ FIX: Only fetch when auth is ready to prevent race conditions
     if (authReady && isAuthenticated) {
-      fetchDayLogs();
+      // ✅ FIX: Debounce rapid tab switches (prevent multiple simultaneous calls)
+      if (fetchTimeoutRef.current) {
+        clearTimeout(fetchTimeoutRef.current);
+      }
+      
+      fetchTimeoutRef.current = setTimeout(() => {
+        // Only fetch if date changed or first time
+        if (lastFetchDateRef.current !== selectedDate || !dayLogs) {
+          fetchDayLogs();
+        }
+      }, 300); // 300ms debounce
     }
+    
+    return () => {
+      if (fetchTimeoutRef.current) {
+        clearTimeout(fetchTimeoutRef.current);
+      }
+    };
   }, [selectedDate, authReady, isAuthenticated]);
 
-  // 🔥 NEW: Fetch data when screen comes into focus
+  // 🔥 NEW: Fetch data when screen comes into focus (with debouncing)
   useFocusEffect(
     React.useCallback(() => {
-      // ✅ FIX: Only fetch when auth is ready
-      if (authReady && isAuthenticated) {
-        fetchDayLogs();
+      // ✅ FIX: Only fetch when auth is ready and not already fetching
+      if (authReady && isAuthenticated && !fetchInProgressRef.current) {
+        // ✅ FIX: Debounce focus events (prevent duplicate calls on rapid tab switches)
+        if (fetchTimeoutRef.current) {
+          clearTimeout(fetchTimeoutRef.current);
+        }
+        
+        fetchTimeoutRef.current = setTimeout(() => {
+          // Only fetch if date changed or no data yet
+          if (lastFetchDateRef.current !== selectedDate || !dayLogs) {
+            fetchDayLogs();
+          }
+        }, 200); // 200ms debounce for focus
       }
-    }, [selectedDate, authReady, isAuthenticated])
+    }, [selectedDate, authReady, isAuthenticated, dayLogs])
   );
 
   const fetchDayLogs = async () => {
+    // ✅ FIX: Prevent concurrent fetches (race condition protection)
+    if (fetchInProgressRef.current) {
+      if (__DEV__) console.log('📊 [Analytics] Fetch already in progress, skipping duplicate call');
+      return;
+    }
+    
     try {
+      fetchInProgressRef.current = true;
       setIsLoading(true);
+      lastFetchDateRef.current = selectedDate;
       
       // Fetch activity logs (notices will come from Redux instead of backend)
       const response = await activityLogsService.getLogsByDate(selectedDate, 'Europe/Berlin');
@@ -149,20 +190,48 @@ const AnalyticsScreen: React.FC = () => {
       // Then merge with Redux data for accurate timestamps and activity names
       let fetchedNotices = [];
       
+      // ✅ FIX: Declare variables in outer scope to avoid ReferenceError
+      let backendNotices: any[] = [];
+      let workdayStartTs: number | undefined = undefined;
+      let workdayEndTs: number | undefined = undefined;
+      
       try {
         // ✅ FIX: authReady flag guarantees user is authenticated with valid token
         // No need for additional checks since useEffect already verified authReady
-        const noticesResponse = await noticesService.getNotices({
-          date: selectedDate,
-          scope: 'mine', // ✅ CRITICAL: Only fetch current user's notices, not all users!
-          limit: 50,
-        });
+        // ✅ FIX: Add retry logic for 401 errors (token refresh will handle it)
+        let noticesResponse;
+        let retryCount = 0;
+        const maxRetries = 2;
         
-        const backendNotices = noticesResponse.items || [];
+        while (retryCount <= maxRetries) {
+          try {
+            noticesResponse = await noticesService.getNotices({
+              date: selectedDate,
+              scope: 'mine', // ✅ CRITICAL: Only fetch current user's notices, not all users!
+              limit: 50,
+            });
+            break; // Success, exit retry loop
+          } catch (error: any) {
+            if (error?.response?.status === 401 && retryCount < maxRetries) {
+              if (__DEV__) console.log(`📋 [Analytics] Notices 401, waiting for token refresh (retry ${retryCount + 1}/${maxRetries})...`);
+              await new Promise(resolve => setTimeout(resolve, 1000)); // Wait for token refresh
+              retryCount++;
+              continue;
+            }
+            throw error; // Re-throw if not 401 or max retries reached
+          }
+        }
+        
+        if (!noticesResponse) {
+          if (__DEV__) console.warn('📋 [Analytics] Notices fetch failed after retries, using empty array');
+          noticesResponse = { items: [], nextCursor: undefined };
+        }
+        
+        backendNotices = noticesResponse.items || [];
         
         // Get session time boundaries
-        const workdayStartTs = response?.workday?.start_ts;
-        const workdayEndTs = response?.workday?.end_ts;
+        workdayStartTs = response?.workday?.start_ts;
+        workdayEndTs = response?.workday?.end_ts;
         
         console.log('🔍 [NOTICE FILTER] Session boundaries:', {
           start: workdayStartTs ? new Date(workdayStartTs).toISOString() : 'null',
@@ -195,19 +264,36 @@ const AnalyticsScreen: React.FC = () => {
               return false; // EXCLUDE notices from other users!
             }
             
-            // FILTER 1: ONLY show notices created DURING the current workday session
+            // FILTER 1: Show notices created DURING the current workday session (if available)
             // Workday session = from start_ts to end_ts (from database)
             
+            // ✅ FIX: If no workday session, show ALL notices for the selected date (less strict)
             if (!workdayStartTs || !workdayEndTs) {
-              console.warn('⚠️ [NOTICE FILTER] No workday session found - cannot filter notices');
-              return false; // Don't show any notices if no workday session
+              if (__DEV__) console.warn('⚠️ [NOTICE FILTER] No workday session found - showing ALL notices for selected date');
+              // ✅ FIX: Still show notices even without workday session (filter by date only)
+              const noticeDate = new Date(notice.createdAt).toISOString().split('T')[0];
+              if (noticeDate === selectedDate) {
+                console.log('✅ [INCLUDE] Notice matches selected date (no workday session):', {
+                  noticeId: notice.id?.substring(0, 8),
+                  noticeDate: noticeDate,
+                  selectedDate: selectedDate,
+                });
+                return true; // INCLUDE - matches date
+              } else {
+                console.log('🚫 [EXCLUDE] Notice date mismatch:', {
+                  noticeId: notice.id?.substring(0, 8),
+                  noticeDate: noticeDate,
+                  selectedDate: selectedDate,
+                });
+                return false; // EXCLUDE - different date
+              }
             }
             
             // Get notice timestamp (prefer Redux clickTime for accuracy)
             const reduxNotice = reduxNotices.find(n => n.id === notice.id);
             const noticeTimestamp = reduxNotice?.clickTime || new Date(notice.createdAt).getTime();
             
-            // FILTER 2: Notice must be WITHIN workday window
+            // FILTER 2: Notice must be WITHIN workday window (if workday session exists)
             // start_ts <= notice_timestamp <= end_ts
             const isWithinWorkday = noticeTimestamp >= workdayStartTs && noticeTimestamp <= workdayEndTs;
             
@@ -247,7 +333,11 @@ const AnalyticsScreen: React.FC = () => {
         console.log(`   Backend returned: ${backendNotices.length} notices (entire day)`);
         console.log(`   Redux notices: ${reduxNotices.length}`);
         console.log(`   Filtered to: ${fetchedNotices.length} notices (current workday session ONLY)`);
-        console.log(`   Workday: ${new Date(workdayStartTs!).toLocaleTimeString()} → ${new Date(workdayEndTs!).toLocaleTimeString()}`);
+        if (workdayStartTs && workdayEndTs) {
+          console.log(`   Workday: ${new Date(workdayStartTs).toLocaleTimeString()} → ${new Date(workdayEndTs).toLocaleTimeString()}`);
+        } else {
+          console.log(`   Workday: No active session (showing all notices for selected date)`);
+        }
         console.log(`   Excluded: ${backendNotices.length - fetchedNotices.length} notices (before/after session)`);
         if (fetchedNotices.length === 0 && backendNotices.length > 0) {
           console.warn('⚠️ [NOTICE PROBLEM] Notices exist but ALL were filtered out!');
@@ -285,8 +375,16 @@ const AnalyticsScreen: React.FC = () => {
       }
       
       // Only update state if we have new data
-      if (fetchedNotices.length > 0 || notices.length === 0) {
-        setNotices(fetchedNotices);
+      // ✅ FIX: Always update notices state (even if empty) to reflect current state
+      setNotices(fetchedNotices);
+      
+      if (__DEV__) {
+        console.log('📊 [Analytics] Notices state updated:', {
+          fetchedCount: fetchedNotices.length,
+          backendCount: backendNotices.length,
+          reduxCount: reduxNotices.length,
+          hasWorkday: !!(workdayStartTs && workdayEndTs),
+        });
       }
     } catch (error: any) {
       console.error("Error getting day logs:", error);
@@ -334,7 +432,7 @@ const AnalyticsScreen: React.FC = () => {
     setShowActivityModal(true);
   };
 
-  const handleExportPDF = async () => {
+  const handleExportPDF = () => {
     console.log('🚀 [AnalyticsScreen] handleExportPDF called');
     console.log('🚀 [AnalyticsScreen] dayLogs:', {
       hasDayLogs: !!dayLogs,
@@ -351,6 +449,14 @@ const AnalyticsScreen: React.FC = () => {
       );
       return;
     }
+
+    // Show modal to collect report details
+    setShowReportDetailsModal(true);
+  };
+
+  const handleGeneratePDFWithDetails = async (addresses: number, articles: number, rfidPercentage: number) => {
+    // Close modal first
+    setShowReportDetailsModal(false);
 
     try {
       setIsExportingPDF(true);
@@ -459,13 +565,16 @@ const AnalyticsScreen: React.FC = () => {
         username: user?.username || 'User',
         notices: pdfNotices, // ✅ Use filtered notices (current user + current session only)
         reduxNotices, // Pass Redux notices for accurate activity name and click time display
+        pickingAddresses: addresses,
+        articlesPicked: articles,
+        rfidPercentage: rfidPercentage,
       });
 
       console.log('🚀 [AnalyticsScreen] PDF generation completed. Result:', result);
       
       // Note: Sharing dialog was already opened by pdfReportGenerator
       // Show success message after sharing dialog closes (user will see this)
-      const uploadMessage = result.uploadedToBackend 
+      const uploadMessage = result?.uploadedToBackend 
         ? '\n\n✅ PDF uploaded to server successfully!\nAdmins can view it in the Admin Panel.'
         : '\n\n⚠️ Could not upload to server, but PDF is saved locally.';
       
@@ -1169,6 +1278,13 @@ const AnalyticsScreen: React.FC = () => {
           </View>
         )}
       </ScrollView>
+
+      {/* Report Details Modal */}
+      <ReportDetailsModal
+        visible={showReportDetailsModal}
+        onComplete={handleGeneratePDFWithDetails}
+        onCancel={() => setShowReportDetailsModal(false)}
+      />
 
       {/* Activity Detail Modal */}
       <Modal
