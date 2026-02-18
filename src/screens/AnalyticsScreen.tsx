@@ -454,7 +454,16 @@ const AnalyticsScreen: React.FC = () => {
     setShowReportDetailsModal(true);
   };
 
-  const handleGeneratePDFWithDetails = async (addresses: number, articles: number, rfidPercentage: number) => {
+  const handleGeneratePDFWithDetails = async (
+    addresses: number,
+    articles: number,
+    rfidPercentage: number,
+    isCaptain?: boolean,
+    productivityLevel?: 'high' | 'low',
+    meetingsCount?: number,
+    comments?: string,
+    photoUri?: string
+  ) => {
     // Close modal first
     setShowReportDetailsModal(false);
 
@@ -568,6 +577,11 @@ const AnalyticsScreen: React.FC = () => {
         pickingAddresses: addresses,
         articlesPicked: articles,
         rfidPercentage: rfidPercentage,
+        isCaptain: isCaptain,
+        productivityLevel: productivityLevel,
+        meetingsCount: meetingsCount,
+        captainComments: comments,
+        captainPhotoUri: photoUri,
       });
 
       console.log('🚀 [AnalyticsScreen] PDF generation completed. Result:', result);

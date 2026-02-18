@@ -73,6 +73,11 @@ interface PDFReportOptions {
   pickingAddresses?: number; // Number of picking addresses completed
   articlesPicked?: number; // Number of articles picked
   rfidPercentage?: number; // RFID percentage (0-100)
+  isCaptain?: boolean; // Whether the user is a captain
+  productivityLevel?: 'high' | 'low'; // Productivity level (for captains)
+  meetingsCount?: number; // Number of meetings conducted (for captains)
+  captainComments?: string; // Additional comments from captain
+  captainPhotoUri?: string; // Photo of picking number (for captains)
   // Backend upload disabled
   // uploadToBackend?: boolean; // Whether to upload PDF to backend
   // userId?: string; // User ID for backend upload
@@ -1305,7 +1310,12 @@ const generateReportHTML = (
   photoMap?: Map<string, string>, // ✅ FIX: Base64 photo map for fast rendering
   pickingAddresses?: number,
   articlesPicked?: number,
-  rfidPercentage?: number
+  rfidPercentage?: number,
+  isCaptain?: boolean,
+  productivityLevel?: 'high' | 'low',
+  meetingsCount?: number,
+  captainComments?: string,
+  captainPhotoBase64?: string
 ): string => {
   const date = dayLogs.date;
   const workday = dayLogs.workday;
@@ -1770,6 +1780,46 @@ const generateReportHTML = (
       </div>
       ` : ''}
     </div>
+  </div>
+  ` : ''}
+
+  <!-- Captain Details -->
+  ${isCaptain ? `
+  <div class="section">
+    <div class="section-title">👔 Captain Report Details</div>
+    <div class="info-grid">
+      <div class="info-card">
+        <div class="label">Role</div>
+        <div class="value">Captain</div>
+      </div>
+      ${productivityLevel ? `
+      <div class="info-card">
+        <div class="label">Productivity Level</div>
+        <div class="value" style="color: ${productivityLevel === 'high' ? '#4CAF50' : '#F44336'};">
+          ${productivityLevel === 'high' ? '✅ High' : '⚠️ Low'}
+        </div>
+      </div>
+      ` : ''}
+      ${meetingsCount !== undefined ? `
+      <div class="info-card">
+        <div class="label">Meetings Conducted</div>
+        <div class="value">${meetingsCount}</div>
+      </div>
+      ` : ''}
+    </div>
+    ${captainComments ? `
+    <div style="margin-top: 15px; padding: 12px; background: #f8f9fa; border-left: 4px solid #FF6B35; border-radius: 5px;">
+      <div style="font-weight: bold; margin-bottom: 8px; color: #333;">Additional Comments:</div>
+      <div style="color: #666; line-height: 1.6;">${captainComments}</div>
+    </div>
+    ` : ''}
+    ${captainPhotoBase64 ? `
+    <div style="margin-top: 15px;">
+      <div style="font-weight: bold; margin-bottom: 8px; color: #333;">Picture of Picking Number:</div>
+      <img src="${captainPhotoBase64}" style="max-width: 100%; border-radius: 8px; border: 2px solid #e0e0e0;" alt="Captain verification photo" />
+      <div style="font-size: 10pt; color: #666; margin-top: 5px;">This photo will be used to match with worker numbers</div>
+    </div>
+    ` : ''}
   </div>
   ` : ''}
 
@@ -2604,7 +2654,7 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
       username: options.username,
     });
     
-    const { dayLogs, getActivityName, username, customSavePath, notices, reduxNotices, pickingAddresses, articlesPicked, rfidPercentage } = options;
+    const { dayLogs, getActivityName, username, customSavePath, notices, reduxNotices, pickingAddresses, articlesPicked, rfidPercentage, isCaptain, productivityLevel, meetingsCount, captainComments, captainPhotoUri } = options;
 
     // Validate input
     if (!dayLogs) {
@@ -2685,6 +2735,22 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
     } else {
       console.log('📷 [PDF GENERATION] No photos to process');
     }
+
+    // Convert captain photo to base64 if provided
+    let captainPhotoBase64: string | undefined = undefined;
+    if (captainPhotoUri) {
+      try {
+        console.log('📷 [PDF GENERATION] Converting captain photo to base64...');
+        const base64 = await FileSystem.readAsStringAsync(captainPhotoUri, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        captainPhotoBase64 = `data:image/jpeg;base64,${base64}`;
+        console.log('✅ [PDF GENERATION] Captain photo converted to base64');
+      } catch (photoError) {
+        console.error('❌ [PDF GENERATION] Error converting captain photo:', photoError);
+        // Continue without photo
+      }
+    }
     
     console.log('📄 [PDF GENERATION] Generating HTML...');
     console.log('📄 [PDF GENERATION] Notices to include:', notices?.length || 0);
@@ -2720,7 +2786,12 @@ export const generateActivityPDFReport = async (options: PDFReportOptions): Prom
       photoMap, // ✅ FIX: Pass base64 photo map
       pickingAddresses,
       articlesPicked,
-      rfidPercentage
+      rfidPercentage,
+      isCaptain,
+      productivityLevel,
+      meetingsCount,
+      captainComments,
+      captainPhotoBase64
     );
 
     if (!html || html.trim().length === 0) {
