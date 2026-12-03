@@ -22,10 +22,10 @@ TimeTracker is a cross-platform mobile application designed to help users track 
 
 ### Core Technologies
 
-- **React Native**: 0.79.4
-- **Expo**: ~53.0.13
-- **TypeScript**: ~5.8.3
-- **React**: 19.0.0
+- **React Native**: 0.81.4
+- **Expo**: ~54.0.0
+- **TypeScript**: ~5.9.2
+- **React**: 19.1.0
 
 ### State Management
 
@@ -40,20 +40,20 @@ TimeTracker is a cross-platform mobile application designed to help users track 
 
 ### UI Components
 
-- **React Native Elements**: ^4.0.0-rc.8
-- **React Native Gesture Handler**: ^2.26.0
-- **React Native Safe Area Context**: ^5.5.0
-- **React Native Screens**: ^4.11.1
+- **React Native Elements**: ^4.0.0-rc.7
+- **React Native Gesture Handler**: ~2.28.0
+- **React Native Safe Area Context**: ~5.6.0
+- **React Native Screens**: ~4.16.0
 
 ### Networking & Storage
 
-- **Axios**: ^1.10.0
-- **AsyncStorage**: ^2.2.0
-- **expo-sqlite**: ^15.2.14
+- **Axios**: ^1.11.0
+- **AsyncStorage**: 2.2.0
+- **expo-sqlite**: ~16.0.8
 
 ### Location & Maps
 
-- **expo-location**: ^18.1.6
+- **expo-location**: ~19.0.7
 - **react-native-maps**: 1.20.1
 
 ### Development Tools
