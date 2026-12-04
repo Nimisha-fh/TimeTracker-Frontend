@@ -382,20 +382,6 @@ cd android && ./gradlew clean && cd ..
 
 This project is licensed under the MIT License - see the LICENSE file for details.
 
-## 👥 Team
 
-- **Frontend Developer**: [Your Name]
-- **UI/UX Designer**: [Designer Name]
-- **Backend Developer**: [Backend Developer Name]
 
-## 📞 Support
-
-For support and questions:
-
-- Create an issue in the repository
-- Contact the development team
-- Check the documentation in the `docs/` directory
-
----
-
-**Built with ❤️ using React Native and Expo**
+**Built with using React Native and Expo**
