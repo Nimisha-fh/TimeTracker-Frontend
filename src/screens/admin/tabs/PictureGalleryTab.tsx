@@ -260,10 +260,10 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
     let thumbnailUrl = hasPhoto ? notice.attachments![0].thumbnailUrl : null;
     
     if (photoUrl) {
-      photoUrl = photoUrl.replace('http://192.168.178.157:8000', 'http://10.209.117.65:8000');
+      photoUrl = photoUrl.replace('http://192.168.178.157:8000', 'http://<hotspot-ip>:8000');
     }
     if (thumbnailUrl) {
-      thumbnailUrl = thumbnailUrl.replace('http://192.168.178.157:8000', 'http://10.209.117.65:8000');
+      thumbnailUrl = thumbnailUrl.replace('http://192.168.178.157:8000', 'http://<hotspot-ip>:8000');
     }
     
     const hasText = notice.text && notice.text.trim().length > 0;

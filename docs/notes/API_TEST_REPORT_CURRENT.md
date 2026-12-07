@@ -8,15 +8,15 @@
 ## 📋 EXECUTIVE SUMMARY
 
 ### Current IP Configuration
-- **Your Current Machine IP**: `10.209.117.65`  
+- **Your Current Machine IP**: `<hotspot-ip>`  
 - **Network**: fh-dortmund.de (University WiFi)
-- **Configured IP in App**: `10.209.117.65:8000` ✅ **MATCHES**
+- **Configured IP in App**: `<hotspot-ip>:8000` ✅ **MATCHES**
 
 ### Configuration Status
 ✅ **GOOD NEWS**: Your `backend-config.ts` is correctly configured with your current IP!
 
 ```typescript
-HOTSPOT_IP: 'http://10.209.117.65:8000'  // ✅ Matches current IP
+HOTSPOT_IP: 'http://<hotspot-ip>:8000'  // ✅ Matches current IP
 AUTO_DETECT_HOTSPOT: true                 // ✅ Using hotspot IP
 ```
 
@@ -31,7 +31,7 @@ AUTO_DETECT_HOTSPOT: true                 // ✅ Using hotspot IP
 const response = await fetch('http://<backend-ip>:8000/uploads/photo', {
 ```
 
-❌ **Problem**: This hardcoded IP (`<backend-ip>`) does NOT match your current IP (`10.209.117.65`)
+❌ **Problem**: This hardcoded IP (`<backend-ip>`) does NOT match your current IP (`<hotspot-ip>`)
 
 **Impact**: Photo uploads from ActivityRequirementsModal will FAIL
 
@@ -43,8 +43,8 @@ const response = await fetch('http://<backend-ip>:8000/uploads/photo', {
 **File**: `src/screens/admin/tabs/PictureGalleryTab.tsx` (Lines 263, 266)
 
 ```typescript
-photoUrl = photoUrl.replace('http://<backend-ip>:8000', 'http://10.209.117.65:8000');
-thumbnailUrl = thumbnailUrl.replace('http://<backend-ip>:8000', 'http://10.209.117.65:8000');
+photoUrl = photoUrl.replace('http://<backend-ip>:8000', 'http://<hotspot-ip>:8000');
+thumbnailUrl = thumbnailUrl.replace('http://<backend-ip>:8000', 'http://<hotspot-ip>:8000');
 ```
 
 ⚠️ **Issue**: Manual URL replacements - works but not a clean solution
@@ -89,7 +89,7 @@ Multiple documentation files reference old IPs:
 ### Immediate Actions Needed
 
 #### 1. Start the Backend Server
-The backend at `http://10.209.117.65:8000` is not currently running.
+The backend at `http://<hotspot-ip>:8000` is not currently running.
 
 **Check**:
 ```powershell
@@ -146,7 +146,7 @@ Update the test files to use current IP and correct port (8000):
 ## 📝 NOTES
 
 - Your IP configuration in `backend-config.ts` is **PERFECT** ✅
-- The app will use `10.209.117.65:8000` automatically due to `AUTO_DETECT_HOTSPOT: true`
+- The app will use `<hotspot-ip>:8000` automatically due to `AUTO_DETECT_HOTSPOT: true`
 - Most services are using the axios instance correctly
 - Only one file (ActivityRequirementsModal) has a hardcoded IP problem
 

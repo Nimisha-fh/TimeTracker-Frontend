@@ -57,8 +57,8 @@ Content-Type: application/json
         "attachments": [
           {
             "id": "img_c6aa41ff",
-            "url": "http://10.209.117.65:8000/files/68ffd478655a13c09f107fdc/2025/11/img_c6aa41ff.jpg",
-            "thumbnailUrl": "http://10.209.117.65:8000/files/68ffd478655a13c09f107fdc/2025/11/img_c6aa41ff_thumb.jpg",
+            "url": "http://<hotspot-ip>:8000/files/68ffd478655a13c09f107fdc/2025/11/img_c6aa41ff.jpg",
+            "thumbnailUrl": "http://<hotspot-ip>:8000/files/68ffd478655a13c09f107fdc/2025/11/img_c6aa41ff_thumb.jpg",
             "mime": "image/jpeg",
             "sizeBytes": 1024000,
             "width": 1200,

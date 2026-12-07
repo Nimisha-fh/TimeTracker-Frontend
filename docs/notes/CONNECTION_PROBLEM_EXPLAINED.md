@@ -3,9 +3,9 @@
 ## 🔍 The Situation
 
 ### What You Have:
-- ✅ **Laptop**: Connected to eduroam (IP: `10.209.117.65`)
+- ✅ **Laptop**: Connected to eduroam (IP: `<hotspot-ip>`)
 - ✅ **Phone**: Connected to eduroam (IP: `10.209.x.x`)
-- ✅ **Backend**: Running on laptop at `http://10.209.117.65:8000`
+- ✅ **Backend**: Running on laptop at `http://<hotspot-ip>:8000`
 - ✅ **Backend is healthy**: All APIs working on laptop
 
 ### The Problem:
@@ -30,7 +30,7 @@
 ║                                                       ║
 ║   ┌──────────────┐                 ┌──────────────┐ ║
 ║   │   Laptop     │    ❌ BLOCKED   │    Phone     │ ║
-║   │ 10.209.117.65│ ◄─────────────► │ 10.209.x.x   │ ║
+║   │ <hotspot-ip>│ ◄─────────────► │ 10.209.x.x   │ ║
 ║   │  Backend:8000│   AP Isolation  │  Your App    │ ║
 ║   └───────┬──────┘                 └───────┬──────┘ ║
 ║           │                                │        ║
@@ -58,7 +58,7 @@
 ### On Your Phone:
 
 1. **Open web browser** on your phone
-2. **Navigate to**: `http://10.209.117.65:8000/health`
+2. **Navigate to**: `http://<hotspot-ip>:8000/health`
 3. **Expected Result**: 
    - ❌ "Connection timed out" or "Can't reach this page"
    - This CONFIRMS AP Isolation is active
@@ -75,7 +75,7 @@
 
 ### ✅ Backend Config (`backend-config.ts`):
 ```typescript
-HOTSPOT_IP: 'http://10.209.117.65:8000'  ✅ Correct IP!
+HOTSPOT_IP: 'http://<hotspot-ip>:8000'  ✅ Correct IP!
 AUTO_DETECT_HOTSPOT: true  ✅ Correct setting!
 ```
 

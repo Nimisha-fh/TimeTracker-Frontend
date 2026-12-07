@@ -1,7 +1,7 @@
 # 🚀 Quick Start: ngrok Setup
 
 ## Current Situation
-- ✅ Backend running on: `http://10.209.117.65:8000`
+- ✅ Backend running on: `http://<hotspot-ip>:8000`
 - ❌ Phone IP: `10.210.251.154` (different subnet)
 - ❌ Cannot connect due to network isolation
 

@@ -83,7 +83,7 @@ Metro waiting on exp://172.29.0.238:8083
 
 **THEN** update the API URL to:
 ```javascript
-http://10.209.117.65:8000
+http://<hotspot-ip>:8000
 ```
 
 In file: `src/api/client.ts` or similar.

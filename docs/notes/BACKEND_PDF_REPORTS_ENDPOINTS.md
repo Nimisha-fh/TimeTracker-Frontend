@@ -52,7 +52,7 @@ FormData {
     "file_path": "/storage/reports/68ffd478655a13c09f107fdc/2025-11-06_activity_report.pdf",
     "file_name": "Activity_Report_2025-11-06.pdf",
     "file_size_bytes": 245678,
-    "download_url": "http://10.209.117.65:8000/reports/report_123abc/download",
+    "download_url": "http://<hotspot-ip>:8000/reports/report_123abc/download",
     "uploaded_at": "2025-11-06T13:30:45.123Z"
   }
 }
@@ -90,7 +90,7 @@ FormData {
         "userFullName": "Professor Eleven",
         "date": "2025-11-06",
         "generatedAt": "2025-11-06T13:30:45.123Z",
-        "fileUrl": "http://10.209.117.65:8000/reports/report_123abc/download",
+        "fileUrl": "http://<hotspot-ip>:8000/reports/report_123abc/download",
         "fileName": "Activity_Report_2025-11-06.pdf",
         "fileSizeBytes": 245678,
         "workdayId": "690c8c2ff34d4bb81345e6dc",
@@ -524,7 +524,7 @@ async def extract_report_stats(workday_id: str):
 ### **Test Upload:**
 
 ```bash
-curl -X POST "http://10.209.117.65:8000/reports/upload" \
+curl -X POST "http://<hotspot-ip>:8000/reports/upload" \
   -H "Authorization: Bearer USER_JWT_TOKEN" \
   -F "pdf_file=@Activity_Report_2025-11-06.pdf" \
   -F "workday_id=690c8c2ff34d4bb81345e6dc" \
@@ -534,14 +534,14 @@ curl -X POST "http://10.209.117.65:8000/reports/upload" \
 ### **Test Admin List:**
 
 ```bash
-curl -X GET "http://10.209.117.65:8000/admin/dashboard/reports?limit=10&sort=date_desc" \
+curl -X GET "http://<hotspot-ip>:8000/admin/dashboard/reports?limit=10&sort=date_desc" \
   -H "Authorization: Bearer ADMIN_JWT_TOKEN"
 ```
 
 ### **Test Download:**
 
 ```bash
-curl -X GET "http://10.209.117.65:8000/reports/report_123abc/download" \
+curl -X GET "http://<hotspot-ip>:8000/reports/report_123abc/download" \
   -H "Authorization: Bearer ADMIN_JWT_TOKEN" \
   --output downloaded_report.pdf
 ```
@@ -549,7 +549,7 @@ curl -X GET "http://10.209.117.65:8000/reports/report_123abc/download" \
 ### **Test Delete:**
 
 ```bash
-curl -X DELETE "http://10.209.117.65:8000/admin/reports/report_123abc" \
+curl -X DELETE "http://<hotspot-ip>:8000/admin/reports/report_123abc" \
   -H "Authorization: Bearer ADMIN_JWT_TOKEN"
 ```
 
