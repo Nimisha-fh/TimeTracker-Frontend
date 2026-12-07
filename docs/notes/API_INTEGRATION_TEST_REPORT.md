@@ -5,7 +5,7 @@ This report documents the systematic testing of all frontend API calls against t
 
 **Test Date:** 2025-08-20T15:25:07.514Z
 **Frontend Version:** TimeTracker-Frontend
-**Backend Base URL:** http://192.168.178.157:5001
+**Backend Base URL:** http://<backend-ip>:5001
 
 ---
 
@@ -520,7 +520,7 @@ For each API endpoint, we:
 ## 🚀 Test Execution
 
 ### Prerequisites
-- Backend server running on http://192.168.178.157:5001
+- Backend server running on http://<backend-ip>:5001
 - Frontend app running and accessible
 - Test user credentials available
 
@@ -557,21 +557,21 @@ For each API endpoint, we:
 ### Authentication Tests (✅ All Successful)
 
 **POST /auth/register**
-- **Request:** `POST http://192.168.178.157:5001/auth/register`
+- **Request:** `POST http://<backend-ip>:5001/auth/register`
 - **Headers:** `Content-Type: application/json`
 - **Body:** `{"username": "testuser", "email": "test@example.com", "password": "***"}`
 - **Response:** `201 CREATED` - User registered successfully
 - **Schema:** ✅ Matches expected format
 
 **POST /auth/login**
-- **Request:** `POST http://192.168.178.157:5001/auth/login`
+- **Request:** `POST http://<backend-ip>:5001/auth/login`
 - **Headers:** `Content-Type: application/json`
 - **Body:** `{"username": "testuser", "password": "***"}`
 - **Response:** `200 OK` - Login successful with JWT tokens
 - **Schema:** ✅ Matches expected format
 
 **GET /auth/profile**
-- **Request:** `GET http://192.168.178.157:5001/auth/profile`
+- **Request:** `GET http://<backend-ip>:5001/auth/profile`
 - **Headers:** `Authorization: Bearer ***`
 - **Response:** `200 OK` - User profile retrieved successfully
 - **Schema:** ✅ Matches expected format
@@ -579,12 +579,12 @@ For each API endpoint, we:
 ### Workday Tests (❌ All Failed - 404)
 
 **GET /workday/current**
-- **Request:** `GET http://192.168.178.157:5001/workday/current`
+- **Request:** `GET http://<backend-ip>:5001/workday/current`
 - **Headers:** `Authorization: Bearer ***`
 - **Response:** `404 Not Found` - Endpoint not implemented
 
 **POST /workday/start**
-- **Request:** `POST http://192.168.178.157:5001/workday/start`
+- **Request:** `POST http://<backend-ip>:5001/workday/start`
 - **Headers:** `Authorization: Bearer ***`, `Content-Type: application/json`
 - **Body:** `{"start_time": "2025-08-20T15:25:07.504Z"}`
 - **Response:** `404 Not Found` - Endpoint not implemented
@@ -592,12 +592,12 @@ For each API endpoint, we:
 ### Activity Logs Tests (❌ All Failed - 404)
 
 **GET /activity-logs/active**
-- **Request:** `GET http://192.168.178.157:5001/activity-logs/active`
+- **Request:** `GET http://<backend-ip>:5001/activity-logs/active`
 - **Headers:** `Authorization: Bearer ***`
 - **Response:** `404 Not Found` - Endpoint not implemented
 
 **GET /activity-logs/today**
-- **Request:** `GET http://192.168.178.157:5001/activity-logs/today`
+- **Request:** `GET http://<backend-ip>:5001/activity-logs/today`
 - **Headers:** `Authorization: Bearer ***`
 - **Response:** `404 Not Found` - Endpoint not implemented
 

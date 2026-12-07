@@ -5,11 +5,11 @@
 
 export const BACKEND_CONFIG = {
   // OPTION 1: Local Network (Default - works when phone and computer on same WiFi without AP Isolation)
-  LOCAL_IP: 'http://192.168.178.157:8000',
+  LOCAL_IP: 'http://<your-computer-ip>:8000',
   
   // OPTION 2: Mobile Hotspot IP (Use this when connecting phone via laptop hotspot)
   // Update this to match your hotspot IP (check ipconfig when hotspot is on)
-  HOTSPOT_IP: 'http://10.209.117.65:8000',
+  HOTSPOT_IP: 'http://<your-hotspot-ip>:8000',
   
   // OPTION 3: Public Backend URL (if your backend is deployed to cloud)
   // Uncomment and update this if you have a public backend
@@ -18,7 +18,7 @@ export const BACKEND_CONFIG = {
   // OPTION 4: Ngrok Tunnel (for temporary public access)
   // Run: ngrok http 8000
   // Then paste the URL here (e.g., 'https://abc123.ngrok.io')
-  NGROK_URL: 'https://beaconless-nonexhortative-reda.ngrok-free.dev',
+  NGROK_URL: '',
   
   // OPTION 5: Use mock data (for testing without backend)
   USE_MOCK: false,

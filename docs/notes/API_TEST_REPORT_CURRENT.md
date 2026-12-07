@@ -28,10 +28,10 @@ AUTO_DETECT_HOTSPOT: true                 // ✅ Using hotspot IP
 **File**: `src/components/ActivityRequirementsModal.tsx` (Line 184)
 
 ```typescript
-const response = await fetch('http://192.168.178.157:8000/uploads/photo', {
+const response = await fetch('http://<backend-ip>:8000/uploads/photo', {
 ```
 
-❌ **Problem**: This hardcoded IP (`192.168.178.157`) does NOT match your current IP (`10.209.117.65`)
+❌ **Problem**: This hardcoded IP (`<backend-ip>`) does NOT match your current IP (`10.209.117.65`)
 
 **Impact**: Photo uploads from ActivityRequirementsModal will FAIL
 
@@ -43,8 +43,8 @@ const response = await fetch('http://192.168.178.157:8000/uploads/photo', {
 **File**: `src/screens/admin/tabs/PictureGalleryTab.tsx` (Lines 263, 266)
 
 ```typescript
-photoUrl = photoUrl.replace('http://192.168.178.157:8000', 'http://10.209.117.65:8000');
-thumbnailUrl = thumbnailUrl.replace('http://192.168.178.157:8000', 'http://10.209.117.65:8000');
+photoUrl = photoUrl.replace('http://<backend-ip>:8000', 'http://10.209.117.65:8000');
+thumbnailUrl = thumbnailUrl.replace('http://<backend-ip>:8000', 'http://10.209.117.65:8000');
 ```
 
 ⚠️ **Issue**: Manual URL replacements - works but not a clean solution
@@ -53,9 +53,9 @@ thumbnailUrl = thumbnailUrl.replace('http://192.168.178.157:8000', 'http://10.20
 
 ### 3. Documentation References Old IPs
 Multiple documentation files reference old IPs:
-- `API_ENDPOINTS_DOCUMENTATION.md`: `192.168.178.157:5001` (also wrong port!)
-- `API_INTEGRATION_TEST_REPORT.md`: `192.168.178.157:5001`
-- `test-api-integration.js`: `192.168.178.157:5001`
+- `API_ENDPOINTS_DOCUMENTATION.md`: `<backend-ip>:5001` (also wrong port!)
+- `API_INTEGRATION_TEST_REPORT.md`: `<backend-ip>:5001`
+- `test-api-integration.js`: `<backend-ip>:5001`
 
 **Note**: Port is also wrong (5001 vs 8000)
 

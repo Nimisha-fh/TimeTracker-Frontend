@@ -82,7 +82,7 @@ Edit `backend-config.ts`:
 
 ```typescript
 export const BACKEND_CONFIG = {
-  LOCAL_IP: 'http://192.168.178.157:8000',
+  LOCAL_IP: 'http://<backend-ip>:8000',
   HOTSPOT_IP: 'http://10.209.117.65:8000',
   
   // ADD YOUR NGROK URL HERE (with https://)

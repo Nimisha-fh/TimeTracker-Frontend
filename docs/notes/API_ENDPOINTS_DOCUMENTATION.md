@@ -4,7 +4,7 @@
 
 **Project**: TimeTracker Mobile App  
 **Frontend**: React Native + TypeScript  
-**Backend Base URL**: `http://192.168.178.157:5001`  
+**Backend Base URL**: `http://<backend-ip>:5001`  
 **Generated**: January 2024  
 
 ---
@@ -462,7 +462,7 @@
 
 ### Base URL
 ```
-http://192.168.178.157:5001
+http://<backend-ip>:5001
 ```
 
 ### Common Headers

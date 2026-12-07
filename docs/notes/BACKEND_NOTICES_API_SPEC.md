@@ -2,7 +2,7 @@
 
 **Project:** TimeTracker  
 **Frontend:** React Native (Expo)  
-**Backend Base URL (Dev):** http://192.168.178.157:8000 (Android/emulator) or http://localhost:8000 (iOS simulator)
+**Backend Base URL (Dev):** http://<backend-ip>:8000 (Android/emulator) or http://localhost:8000 (iOS simulator)
 
 ---
 
@@ -43,8 +43,8 @@ All endpoints require `Authorization: Bearer <token>`.
   "message": "uploaded",
   "data": {
     "image_id": "img_ab12cd34",
-    "photo_url": "http://192.168.178.157:8000/uploads/user123/2025/11/01/original.jpg",
-    "thumbnail_url": "http://192.168.178.157:8000/uploads/user123/2025/11/01/original_thumb.jpg",
+    "photo_url": "http://<backend-ip>:8000/uploads/user123/2025/11/01/original.jpg",
+    "thumbnail_url": "http://<backend-ip>:8000/uploads/user123/2025/11/01/original_thumb.jpg",
     "mime_type": "image/jpeg",
     "size_bytes": 123456,
     "width": 1600,
@@ -66,7 +66,7 @@ All endpoints require `Authorization: Bearer <token>`.
 - **500:** `UPLOAD_FAILED`
 
 ### Notes
-- Return **absolute URLs** (include `http://192.168.178.157:8000` prefix) so PDF can fetch images.
+- Return **absolute URLs** (include `http://<backend-ip>:8000` prefix) so PDF can fetch images.
 - Strip EXIF metadata by default.
 - Optional AV/malware scan if required.
 
@@ -106,8 +106,8 @@ All endpoints require `Authorization: Bearer <token>`.
     "attachments": [
       {
         "id": "img_ab12cd34",
-        "url": "http://192.168.178.157:8000/uploads/user123/2025/11/01/original.jpg",
-        "thumbnailUrl": "http://192.168.178.157:8000/uploads/user123/2025/11/01/original_thumb.jpg",
+        "url": "http://<backend-ip>:8000/uploads/user123/2025/11/01/original.jpg",
+        "thumbnailUrl": "http://<backend-ip>:8000/uploads/user123/2025/11/01/original_thumb.jpg",
         "mime": "image/jpeg",
         "width": 1600,
         "height": 1200
@@ -162,8 +162,8 @@ All endpoints require `Authorization: Bearer <token>`.
         "attachments": [
           {
             "id": "img_ab12cd34",
-            "url": "http://192.168.178.157:8000/uploads/user123/2025/11/01/original.jpg",
-            "thumbnailUrl": "http://192.168.178.157:8000/uploads/user123/2025/11/01/original_thumb.jpg"
+            "url": "http://<backend-ip>:8000/uploads/user123/2025/11/01/original.jpg",
+            "thumbnailUrl": "http://<backend-ip>:8000/uploads/user123/2025/11/01/original_thumb.jpg"
           }
         ]
       }
@@ -227,7 +227,7 @@ All endpoints require `Authorization: Bearer <token>`.
 
 ### Upload Photo
 ```bash
-curl -X POST http://192.168.178.157:8000/uploads/photo \
+curl -X POST http://<backend-ip>:8000/uploads/photo \
   -H "Authorization: Bearer <token>" \
   -F "file=@photo.jpg" \
   -F "context=notify"
@@ -235,7 +235,7 @@ curl -X POST http://192.168.178.157:8000/uploads/photo \
 
 ### Create Notice (photo only, no comment)
 ```bash
-curl -X POST http://192.168.178.157:8000/notices \
+curl -X POST http://<backend-ip>:8000/notices \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{"mediaIds":["img_abc123"],"visibilityScope":"org"}'
@@ -243,7 +243,7 @@ curl -X POST http://192.168.178.157:8000/notices \
 
 ### Create Notice (text only, no photo)
 ```bash
-curl -X POST http://192.168.178.157:8000/notices \
+curl -X POST http://<backend-ip>:8000/notices \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{"text":"Line is down for 5 mins, FYI.","visibilityScope":"org"}'
@@ -251,7 +251,7 @@ curl -X POST http://192.168.178.157:8000/notices \
 
 ### List Notices for PDF
 ```bash
-curl -X GET "http://192.168.178.157:8000/notices?date=2025-10-30&scope=org&limit=50" \
+curl -X GET "http://<backend-ip>:8000/notices?date=2025-10-30&scope=org&limit=50" \
   -H "Authorization: Bearer <token>"
 ```
 

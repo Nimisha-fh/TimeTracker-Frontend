@@ -47,7 +47,7 @@ Look for:
 
 ```typescript
 export const BACKEND_CONFIG = {
-  LOCAL_IP: 'http://192.168.178.157:8000',
+  LOCAL_IP: 'http://<backend-ip>:8000',
   
   // UPDATE THIS with your hotspot IP (usually 192.168.137.1)
   HOTSPOT_IP: 'http://192.168.137.1:8000',  // ← Change this!
