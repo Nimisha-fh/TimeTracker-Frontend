@@ -25,6 +25,7 @@ import {
 import { getAdminService, DashboardPicture, PaginationInfo } from '@/services/AdminService';
 import { getNoticesService, Notice } from '@/services/notices';
 import { epochToBerlinTimeWithSeconds } from '@/utils/timeUtils';
+import { getActiveBackendUrl } from '../../../../backend-config';
 
 interface PictureGalleryTabProps {
   navigation: any;
@@ -255,15 +256,15 @@ const PictureGalleryTab: React.FC<PictureGalleryTabProps> = ({ navigation }) => 
   const renderNoticeItem = (notice: Notice, index: number) => {
     const hasPhoto = notice.attachments && notice.attachments.length > 0;
     
-    // Fix image URLs: Replace old IP with current backend URL
+    // Fix image URLs: Replace a stored LAN address with the current backend URL
     let photoUrl = hasPhoto ? notice.attachments![0].url : null;
     let thumbnailUrl = hasPhoto ? notice.attachments![0].thumbnailUrl : null;
     
     if (photoUrl) {
-      photoUrl = photoUrl.replace('http://192.168.178.157:8000', 'http://<hotspot-ip>:8000');
+      photoUrl = photoUrl.replace(/^http:\/\/\d+\.\d+\.\d+\.\d+:8000/, getActiveBackendUrl());
     }
     if (thumbnailUrl) {
-      thumbnailUrl = thumbnailUrl.replace('http://192.168.178.157:8000', 'http://<hotspot-ip>:8000');
+      thumbnailUrl = thumbnailUrl.replace(/^http:\/\/\d+\.\d+\.\d+\.\d+:8000/, getActiveBackendUrl());
     }
     
     const hasText = notice.text && notice.text.trim().length > 0;

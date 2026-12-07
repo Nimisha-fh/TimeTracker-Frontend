@@ -83,7 +83,7 @@ class ReportsService {
       console.log('📤 [PDF UPLOAD] Full URL:', fullUploadUrl);
       console.log('📤 [PDF UPLOAD] Expected URLs:');
       console.log('   • Android Emulator: http://10.0.2.2:8000/api/reports/upload-pdf');
-      console.log('   • Real Android Device: http://192.168.178.157:8000/api/reports/upload-pdf');
+      console.log('   • Real Android Device: http://<your-computer-ip>:8000/api/reports/upload-pdf');
       console.log('📤 [PDF UPLOAD] FormData format: CORRECT ✅');
       console.log('   - pdf_file: File object with { uri, name, type }');
       console.log('   - workday_id: String field');
